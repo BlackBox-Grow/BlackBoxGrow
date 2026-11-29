@@ -1,6 +1,6 @@
 ==============================================================
   BLACKBOXGREENS  —  Breeding & Grow Diary
-  Phase 1  ·  version 0.1.0
+  Phase 1  ·  version 0.1.1
 ==============================================================
 
 BlackBoxGreens keeps track of cannabis / plant grows and breeding
@@ -160,22 +160,39 @@ between devices, use Export / Import (section 8).
  7. NETWORK WEB
 --------------------------------------------------------------
 
-  Each dot is a strain. Lines connect strains to their parents.
-  Big dots = strains with many offspring.
+  Each dot is a strain. ARROWS point from parent -> child.
+  Big dots = strains with many offspring (foundation strains).
+  Press ? (bottom right of the web) any time to see the controls.
 
+  MOVING AROUND
+  • Zoom: scroll wheel, pinch, or the  +  −  buttons.
+  • Pan: drag on empty space.   ⤢ fits everything on screen.
+  • Find strain: type a name and press Enter — it jumps there.
+  • ◀ Back returns to the strain you were looking at before.
+  • Tapping a dot smoothly centers it on screen.
+
+  EXPLORING A FAMILY
+  • Tap a dot: its ancestors light up (theme color) and its
+    descendants light up (orange); everything else fades.
+  • The details panel lists PARENTS and OFFSPRING as buttons —
+    tap one to jump straight to it. (On phones, tap ▸ to expand
+    the panel.)
+  • 🌳 FAMILY TREE (button in the panel, or "Tree" at the bottom):
+    shows the selected strain as a neat tree — great-grandparents,
+    grandparents, parents above; offspring below, labeled by row.
+    Tap any dot in the tree to re-center the tree on it.
+    "Web" switches back.
+
+  CUSTOMIZING
   • COLOR BY: species mix, chemotype, THC, origin, flowering type,
-    mold resistance, generation.  SIZE BY: offspring, stability, or
-    uniform.
+    mold resistance, generation.  SIZE BY: offspring, stability,
+    or uniform.
   • Toggles (street type, chemotype, flowering, min THC, mine /
     library, potential crossing only) filter the web live.
-  • Tap a dot: its ancestors light up (theme color) and its
-    descendants light up (orange). A panel shows the details.
   • Drag a dot to move and pin it. Double-click to unpin.
-    Drag the background to pan. Scroll / pinch to zoom.
-  • Find strain: type a name and press Enter.
   • Your own strains have a ring around them. Potential-crossing
     strains have a second white ring. Dashed dots are parents that
-    aren't in your catalog (tap one to add it).
+    aren't in your catalog (tap one, then "+ Add to catalog").
 
 
 --------------------------------------------------------------

@@ -166,6 +166,10 @@ legend{font-family:var(--mono);font-size:11px;letter-spacing:.18em;color:var(--a
 .net-legend .lg{display:flex;align-items:center;gap:6px}
 .net-info{position:absolute;right:12px;top:12px;width:min(300px,calc(100% - 24px));padding:14px;max-height:calc(100% - 24px);overflow:auto;animation:rise .25s}
 .net-hud{position:absolute;right:12px;bottom:12px;font-size:10px;color:var(--dim);text-align:right}
+.net-tools{position:absolute;right:12px;bottom:34px;display:flex;gap:6px;align-items:center;padding:6px;border-radius:12px}
+.net-tools .icon-btn{width:34px;height:34px;font-size:16px}
+.icon-btn:disabled{opacity:.3;cursor:default}
+.net-hint{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(460px,calc(100% - 24px));padding:16px;z-index:3;animation:rise .3s}
 .net-stage .net-search{position:absolute;left:12px;top:12px;width:min(240px,50%)}
 
 /* hub rings */
@@ -191,8 +195,15 @@ legend{font-family:var(--mono);font-size:11px;letter-spacing:.18em;color:var(--a
   .net-wrap{grid-template-columns:1fr;height:auto}
   .net-side{order:2;max-height:none}
   .net-stage{height:62vh;min-height:380px}
+  .net-tools{top:56px;bottom:auto;left:12px;right:auto}
+  .net-info{top:auto;bottom:12px;max-height:58%}
+  .net-legend{display:none}
   .hub{grid-template-columns:1fr}
   .hub-ring{min-height:320px}
   .brand-text{font-size:11px;letter-spacing:.14em}
   .choice-grid{grid-template-columns:1fr}
 }
+
+.net-info.collapsed > :not(.spread):not(h3):not(.net-actions){display:none}
+.net-info.collapsed .net-collapse{transform:rotate(-90deg)}
+.net-info.collapsed h3{margin-bottom:0}

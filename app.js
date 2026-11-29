@@ -717,6 +717,23 @@ function renderNetwork(body, p){
       <input type="search" class="net-search" id="nf-q" placeholder="Find strain…">
       <div class="glass net-legend" id="nf-legend"></div>
       <div class="net-hud mono" id="nf-hud"></div>
+      <div class="glass net-tools">
+        <div class="chips" id="nf-mode"><span class="chip on" data-m="web">🕸 Web</span><span class="chip" data-m="tree">🌳 Tree</span></div>
+        <button class="icon-btn" id="nf-back" title="Back to previous strain" disabled>◀</button><button class="icon-btn" id="nf-zout" title="Zoom out">−</button><button class="icon-btn" id="nf-zin" title="Zoom in">＋</button>
+        <button class="icon-btn" id="nf-fit" title="Fit everything">⤢</button><button class="icon-btn" id="nf-help" title="How to use">?</button>
+      </div>
+      <div class="glass bracket net-hint" id="nf-hint" style="display:none">
+        <div class="h-label">How to use the web</div>
+        <div class="small" style="line-height:1.7;margin-top:8px">
+          <b class="accent">Dots</b> are strains · <b class="accent">arrows</b> point from parent → child · bigger dot = more offspring<br>
+          <b>Tap a dot</b> — its family lights up: <span class="accent">ancestors</span> and <span style="color:#ffb347">descendants</span><br>
+          <b>🌳 Tree</b> — shows the selected strain as a neat family tree (parents above, offspring below)<br>
+          <b>Tap a name</b> in the details panel to jump to that parent or child<br>
+          <b>Drag</b> empty space to pan · <b>scroll / pinch</b> or <b>＋ −</b> to zoom · <b>⤢</b> fits everything<br>
+          <b>◀</b> goes back to the strain you looked at before · <b>Find strain</b> + Enter to jump<br><b>Drag a dot</b> to pin it · double-click to unpin
+        </div>
+        <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn sm primary" id="nf-hint-ok">Got it</button></div>
+      </div>
     </div></div>`);
   body.appendChild(w);
   const chipSet = (id, key, multi) => $$("#"+id+" .chip", w).forEach(c => c.onclick = () => {
@@ -729,7 +746,7 @@ function renderNetwork(body, p){
   $("#nf-gh",w).onchange = e => { f.ghosts = e.target.checked; save(); rebuild(); };
   $("#nf-lb",w).onchange = e => { f.labels = e.target.checked; save(); };
   $("#nf-reset",w).onclick = () => { NET && NET.nodes.forEach(n=>{n.fx=null;n.fy=null;}); reheat(1); };
-  $("#nf-q",w).onkeydown = e => { if(e.key!=="Enter") return; const n = norm(e.target.value); const hit = NET.nodes.find(x=>norm(x.name).includes(n)); if(hit){ select(hit); NET.cam.x = -hit.x*NET.cam.k; NET.cam.y = -hit.y*NET.cam.k; sfx.open(); } else { sfx.warn(); toast("Not found"); } };
+  $("#nf-q",w).onkeydown = e => { if(e.key!=="Enter") return; const n = norm(e.target.value); const hit = NET.nodes.find(x=>norm(x.name)===n) || NET.nodes.find(x=>norm(x.name).includes(n)); if(hit){ focusKey(hit.key); } else { sfx.warn(); toast("Not found"); } };
 
   const cv = $("#net",w), ctx = cv.getContext("2d");
   NET = {nodes:[], links:[], cam:{x:0,y:0,k:1}, alpha:1, sel:null, hover:null, t:0, pos: p.netPos || {}};
@@ -777,28 +794,81 @@ function renderNetwork(body, p){
     const walkDn = x => NET.links.forEach(l => { if(l.a===x && !down.has(l.b)){ down.add(l.b); walkDn(l.b); } });
     walkUp(n); walkDn(n); return {up, down};
   }
-  function select(n, quiet){
+  // ---- display position (web = physics position, tree = animated layout position)
+  const P = n => NET.mode==="tree" ? [n.ax, n.ay] : [n.x, n.y];
+  function parentsOf(n){ return NET.links.filter(l=>l.b===n).map(l=>l.a); }
+  function childrenOf(n){ return NET.links.filter(l=>l.a===n).map(l=>l.b); }
+  function select(n, quiet, fromBack){
+    if(n && NET.sel && n!==NET.sel && !fromBack){ NET.hist = NET.hist||[]; NET.hist.push(NET.sel.key); if(NET.hist.length>50) NET.hist.shift(); }
     NET.sel = n; NET.sets = n ? lineageSets(n) : null;
+    const bb = $("#nf-back",w); if(bb) bb.disabled = !(NET.hist&&NET.hist.length);
+    if(n && !quiet && NET.mode==="web") center(n);
     const old = $(".net-info", w); old && old.remove();
+    if(NET.mode==="tree") layoutTree();
     if(!n) return; if(!quiet) sfx.open();
-    const s = n.s, par = s ? [get(s,"lineage.mother.name"), get(s,"lineage.father.name"), ...(get(s,"lineage.extra_parents")||[])].filter(Boolean) : [];
+    const s = n.s;
+    const pars = parentsOf(n), kids = childrenOf(n);
     const thc = s && get(s,"chemotype.thc_pct"); const mix = s && get(s,"street_profile.species_mix");
-    const info = el(`<div class="glass bracket net-info">
-      <div class="spread"><div class="h-label">${n.ghost?(s?"Hidden by filters":"Not in catalog"):(s.source==="library"?"Library":"Yours")}</div><button class="icon-btn" style="width:28px;height:28px;font-size:13px" data-x>✕</button></div>
+    const link = x => `<button class="chip" data-go="${esc(x.key)}" style="margin:2px">${esc(x.name)}</button>`;
+    const info = el(`<div class="glass bracket net-info ${innerWidth<820?"collapsed":""}">
+      <div class="spread"><div class="h-label"><button class="btn sm ghost net-collapse" data-col style="padding:2px 6px;margin-right:6px">▾</button>${n.ghost?(s?"Hidden by filters":"Not in catalog"):(s.source==="library"?"Library":"Yours")}</div><button class="icon-btn" style="width:28px;height:28px;font-size:13px" data-x>✕</button></div>
       <h3 style="margin:4px 0 2px;font-size:18px">${esc(n.name)}</h3>
       ${s?`<div class="tiny muted">${esc(get(s,"identity.breeder")||"")} ${get(s,"identity.generation")?"· "+esc(get(s,"identity.generation")):""}</div>`:""}
-      ${par.length?`<div class="small" style="margin-top:8px"><span class="muted">Parents:</span> ${par.map(esc).join(" × ")} ${s&&get(s,"lineage.status")&&get(s,"lineage.status")!=="known"?`<span class="conf ${get(s,"lineage.status")==="disputed"?"disputed":"low"}">${esc(get(s,"lineage.status")).toUpperCase()}</span>`:""}</div>`:""}
+      <div style="margin-top:10px"><div class="h-label" style="color:var(--accent2)">▲ Parents ${s&&get(s,"lineage.status")&&!["known","landrace"].includes(get(s,"lineage.status"))?`<span class="conf ${get(s,"lineage.status")==="disputed"?"disputed":"low"}">${esc(get(s,"lineage.status")).toUpperCase()}</span>`:""}</div>
+        <div style="margin-top:4px">${pars.length?pars.map(link).join(""):`<span class="tiny muted">${s&&get(s,"lineage.status")==="landrace"?"Landrace — no parents":"None recorded"}</span>`}</div></div>
+      <div style="margin-top:8px"><div class="h-label" style="color:#ffb347">▼ Offspring</div>
+        <div style="margin-top:4px">${kids.length?kids.map(link).join(""):`<span class="tiny muted">None in this view</span>`}</div></div>
       ${mix&&(mix.indica!=null||mix.sativa!=null)?`<div style="margin-top:10px">${["indica","sativa","ruderalis"].map(k=>`<div class="spread tiny mono"><span>${k.toUpperCase()}</span><span>${mix[k]??0}%</span></div><div class="bar" style="margin-bottom:5px"><i style="width:${mix[k]||0}%;background:rgb(${COLORS[k]})"></i></div>`).join("")}</div>`:""}
       ${s?`<div class="row small" style="margin-top:8px">${get(s,"chemotype.type")?`<span class="tag a">Type ${get(s,"chemotype.type")}</span>`:""}
         ${thc&&(thc.min!=null||thc.avg!=null)?`<span class="tag">THC ${thc.min??"?"}–${thc.max??"?"}% ${thc.avg!=null?"· avg "+thc.avg:""}</span><span class="conf ${thc.confidence}">${(thc.confidence||"").toUpperCase()}</span>`:""}
         ${get(s,"growth.flowering_trigger")?`<span class="tag">${esc(get(s,"growth.flowering_trigger"))}</span>`:""}</div>`:""}
-      <div class="tiny mono muted" style="margin-top:10px"><span style="color:var(--accent2)">●</span> ${NET.sets.up.size} ancestors &nbsp; <span style="color:#ffb347">●</span> ${NET.sets.down.size} descendants</div>
-      <div class="row" style="margin-top:10px">${s?`<button class="btn sm" data-o>Open details</button>`:`<button class="btn sm" data-c>＋ Add to catalog</button>`}${n.fx!=null?`<button class="btn sm ghost" data-u>Unpin</button>`:""}</div></div>`);
+      <div class="tiny mono muted" style="margin-top:10px">${NET.sets.up.size} total ancestors · ${NET.sets.down.size} total descendants</div>
+      <div class="row net-actions" style="margin-top:10px">${NET.mode==="web"?`<button class="btn sm primary" data-tree>🌳 Family tree</button>`:""}${s?`<button class="btn sm" data-o>Open details</button>`:`<button class="btn sm" data-c>＋ Add to catalog</button>`}${NET.mode==="web"&&n.fx!=null?`<button class="btn sm ghost" data-u>Unpin</button>`:""}</div></div>`);
     $("[data-x]",info).onclick = () => select(null);
+    $("[data-col]",info).onclick = () => { info.classList.toggle("collapsed"); };
+    $$("[data-go]",info).forEach(b => b.onclick = () => focusKey(b.dataset.go));
+    const tr = $("[data-tree]",info); if(tr) tr.onclick = () => setMode("tree");
     const o = $("[data-o]",info); if(o) o.onclick = () => openStrain(s);
     const c = $("[data-c]",info); if(c) c.onclick = () => { const ns = blankStrain(); ns.identity.name = n.name; openStrain(ns,true); };
     const u = $("[data-u]",info); if(u) u.onclick = () => { n.fx = n.fy = null; reheat(.3); select(n,true); };
     stage.appendChild(info);
+  }
+  function center(n){ const [x,y] = P(n); NET.camT = {x:-x*NET.cam.k, y:-y*NET.cam.k}; }
+  function focusKey(key){ const n = NET.byKey.get(key); if(!n) return; select(n); if(NET.mode==="web") center(n); }
+
+  // ---- family tree layout
+  function layoutTree(){
+    const sel = NET.sel; NET.treeSet = new Set();
+    if(!sel){ return; }
+    const depth = new Map([[sel,0]]);
+    let frontier = [sel];
+    for(let d=1; d<=5 && frontier.length; d++){ const next=[]; frontier.forEach(x => parentsOf(x).forEach(pn => { if(!depth.has(pn)){ depth.set(pn,-d); next.push(pn); } })); frontier = next; }
+    frontier = [sel];
+    for(let d=1; d<=4 && frontier.length; d++){ const next=[]; frontier.forEach(x => childrenOf(x).forEach(c => { if(!depth.has(c)){ depth.set(c,d); next.push(c); } })); frontier = next; }
+    const rows = new Map(); depth.forEach((d,n) => { if(!rows.has(d)) rows.set(d,[]); rows.get(d).push(n); });
+    const GX = 150, GY = 120;
+    rows.forEach((list,d) => { list.sort((a,b)=>a.name.localeCompare(b.name)); list.forEach((n,i) => { n.tx = (i-(list.length-1)/2)*GX; n.ty = d*GY; n.depth = d; NET.treeSet.add(n); }); });
+    NET.treeSet.forEach(n => { if(n.ax==null || NET.lastMode!=="tree"){ n.ax = n.x; n.ay = n.y; } });
+    NET.lastMode = "tree";
+    const ts=[...NET.treeSet], xs=ts.map(n=>n.tx), ys=ts.map(n=>n.ty);
+    const minX=Math.min(...xs)-70, maxX=Math.max(...xs)+70, minY=Math.min(...ys)-50, maxY=Math.max(...ys)+50;
+    const wide = innerWidth>=820, W = cv.width/devicePixelRatio - (wide?330:20), H = cv.height/devicePixelRatio - (wide?90:150);
+    const k = clamp(Math.min(W/(maxX-minX), H/(maxY-minY)), .3, 1.3);
+    NET.kT = k; NET.camT = {x: -(minX+maxX)/2*k - (wide?160:0), y: -(minY+maxY)/2*k + (wide?0:40)};
+  }
+  function setMode(m){
+    if(m==="tree" && !NET.sel){ toast("Tap a strain first, then choose Family tree"); sfx.warn(); return; }
+    NET.mode = m; if(m==="web"){ NET.lastMode = "web"; NET.kT = null; if(NET.sel) center(NET.sel); }
+    $$("#nf-mode .chip",w).forEach(c => c.classList.toggle("on", c.dataset.m===m));
+    select(NET.sel, true); sfx.open();
+  }
+  function fit(){
+    const list = NET.mode==="tree" ? [...(NET.treeSet||[])] : NET.nodes; if(!list.length) return;
+    const xs = list.map(n=>NET.mode==="tree"?n.tx:n.x), ys = list.map(n=>NET.mode==="tree"?n.ty:n.y);
+    const minX=Math.min(...xs), maxX=Math.max(...xs), minY=Math.min(...ys), maxY=Math.max(...ys);
+    const W = cv.width/devicePixelRatio, H = cv.height/devicePixelRatio;
+    const k = clamp(Math.min((W-80)/Math.max(1,maxX-minX), (H-80)/Math.max(1,maxY-minY)), .15, 2);
+    NET.kT = k; NET.camT = {x: -(minX+maxX)/2*k, y: -(minY+maxY)/2*k};
   }
 
   // physics
@@ -816,21 +886,45 @@ function renderNetwork(body, p){
   function savePos(){ const pos = {}; NET.nodes.forEach(n => pos[n.key] = [Math.round(n.x),Math.round(n.y)]); p.netPos = pos; save(); }
   const W2S = (x,y) => [cv.width/2 + (x*NET.cam.k + NET.cam.x)*devicePixelRatio, cv.height/2 + (y*NET.cam.k + NET.cam.y)*devicePixelRatio];
   const S2W = (sx,sy) => [((sx*devicePixelRatio - cv.width/2)/devicePixelRatio - NET.cam.x)/NET.cam.k, ((sy*devicePixelRatio - cv.height/2)/devicePixelRatio - NET.cam.y)/NET.cam.k];
+  function arrow(x1,y1,x2,y2,rTo,size,color){
+    const dx = x2-x1, dy = y2-y1, d = Math.hypot(dx,dy); if(d < rTo+size*2) return;
+    const ux = dx/d, uy = dy/d, tx = x2-ux*(rTo+2*devicePixelRatio), ty = y2-uy*(rTo+2*devicePixelRatio);
+    ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(tx,ty);
+    ctx.lineTo(tx-ux*size*1.6-uy*size, ty-uy*size*1.6+ux*size); ctx.lineTo(tx-ux*size*1.6+uy*size, ty-uy*size*1.6-ux*size); ctx.closePath(); ctx.fill();
+  }
   function draw(){
     NET.t += 1; ctx.clearRect(0,0,cv.width,cv.height);
+    // smooth camera moves
+    if(NET.camT){ NET.cam.x += (NET.camT.x-NET.cam.x)*.15; NET.cam.y += (NET.camT.y-NET.cam.y)*.15; if(Math.abs(NET.camT.x-NET.cam.x)<.5 && Math.abs(NET.camT.y-NET.cam.y)<.5) NET.camT = null; }
+    if(NET.kT){ NET.cam.k += (NET.kT-NET.cam.k)*.15; if(Math.abs(NET.kT-NET.cam.k)<.002) NET.kT = null; }
+    const tree = NET.mode==="tree";
+    if(tree) (NET.treeSet||new Set()).forEach(n => { n.ax += (n.tx-n.ax)*.14; n.ay += (n.ty-n.ay)*.14; });
     const dpr = devicePixelRatio, k = NET.cam.k, rgb = accentRGB(), sel = NET.sel, sets = NET.sets, low = S.settings.lowPower;
-    const inLine = n => !sel || n===sel || sets.up.has(n) || sets.down.has(n);
+    const shown = n => !tree || (NET.treeSet && NET.treeSet.has(n));
+    const inLine = n => tree || !sel || n===sel || sets.up.has(n) || sets.down.has(n);
+    const rad = n => n.r*Math.sqrt(k)*dpr;
+    // tree generation labels
+    if(tree && NET.treeSet){ const ds = new Set([...NET.treeSet].map(n=>n.depth)); ctx.font = `${10*dpr}px ui-monospace,Menlo,Consolas,monospace`; ctx.textAlign="left";
+      ds.forEach(d => { const [,y] = W2S(0, d*120); const lab = d===0?"SELECTED":d<0?(d===-1?"PARENTS":d===-2?"GRANDPARENTS":`${-d-2}× GREAT-GRANDPARENTS`):(d===1?"OFFSPRING":d===2?"GRAND-OFFSPRING":`GEN +${d}`);
+        ctx.fillStyle = `rgba(${rgb},.08)`; ctx.fillRect(0, y-40*k*dpr, cv.width, 80*k*dpr); ctx.fillStyle = d<0?`rgba(${rgb},.7)`:d>0?"rgba(255,179,71,.7)":"rgba(255,255,255,.7)"; ctx.fillText(lab, 12*dpr, y-28*k*dpr); }); }
     // links
-    ctx.lineWidth = 1*dpr;
-    for(const l of NET.links){ const [x1,y1] = W2S(l.a.x,l.a.y), [x2,y2] = W2S(l.b.x,l.b.y);
-      const hot = sel && ((sets.up.has(l.a)||l.a===sel) && (sets.up.has(l.b)||l.b===sel) || (sets.down.has(l.b)||l.b===sel) && (sets.down.has(l.a)||l.a===sel));
-      ctx.strokeStyle = hot ? (sets.down.has(l.b)&&(l.a===sel||sets.down.has(l.a))?"rgba(255,179,71,.85)":`rgba(${rgb},.85)`) : `rgba(${rgb},${sel?.05:.18})`;
-      ctx.lineWidth = (hot?1.8:1)*dpr; ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.stroke();
-      if(hot && !low){ const t = ((NET.t*0.012) + (l.a.x*.001)) % 1; ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(x1+(x2-x1)*t, y1+(y2-y1)*t, 2.2*dpr, 0, 7); ctx.fill(); }
+    for(const l of NET.links){ if(!shown(l.a)||!shown(l.b)) continue;
+      if(tree && l.b.depth - l.a.depth !== 1) continue;
+      const [ax,ay] = P(l.a), [bx,by] = P(l.b); const [x1,y1] = W2S(ax,ay), [x2,y2] = W2S(bx,by);
+      const down = sel && (sets.down.has(l.b)) && (l.a===sel || sets.down.has(l.a));
+      const upL = sel && (sets.up.has(l.a)) && (l.b===sel || sets.up.has(l.b));
+      const hot = tree || down || upL;
+      const col = hot ? (down || (tree && l.a.depth>=0) ? "rgba(255,179,71,.85)" : `rgba(${rgb},.85)`) : `rgba(${rgb},${sel?.05:.22})`;
+      ctx.strokeStyle = col; ctx.lineWidth = (hot?1.8:1)*dpr; ctx.beginPath();
+      if(tree){ const my = (y1+y2)/2; ctx.moveTo(x1,y1); ctx.bezierCurveTo(x1,my,x2,my,x2,y2); } else { ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); }
+      ctx.stroke();
+      if(tree) arrow(x2, y2-30*dpr, x2, y2, rad(l.b), 4.5*dpr*Math.min(1.2,Math.sqrt(k)), col);
+      else arrow(x1,y1,x2,y2, rad(l.b), (hot?4.5:3.5)*dpr*Math.min(1.2,Math.sqrt(k)), col);
+      if(hot && !low && !tree){ const t = ((NET.t*0.012) + (ax*.001)) % 1; ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(x1+(x2-x1)*t, y1+(y2-y1)*t, 2.2*dpr, 0, 7); ctx.fill(); }
     }
     // nodes
     const trait = TRAITS[f.trait];
-    for(const n of NET.nodes){ const [x,y] = W2S(n.x,n.y), r = n.r*Math.sqrt(k)*dpr; if(x<-50||y<-50||x>cv.width+50||y>cv.height+50) continue;
+    for(const n of NET.nodes){ if(!shown(n)) continue; const [px,py] = P(n); const [x,y] = W2S(px,py), r = rad(n) * (tree?1.25:1); if(x<-80||y<-80||x>cv.width+80||y>cv.height+80) continue;
       const c = n.s ? trait.color(n.s) : "#5c6b75"; const dim = !inLine(n);
       ctx.globalAlpha = dim ? .12 : (n.ghost?.55:1);
       if(!low && !dim){ ctx.shadowColor = c; ctx.shadowBlur = (n===sel?24:10)*dpr; }
@@ -840,39 +934,54 @@ function renderNetwork(body, p){
       if(n.s && n.s.source==="user"){ ctx.strokeStyle = `rgba(${rgb},.95)`; ctx.lineWidth = 2*dpr; ctx.beginPath(); ctx.arc(x,y,r+3*dpr,0,7); ctx.stroke(); }
       if(n.s && get(n.s,"user_fields.potential_crossing")){ ctx.strokeStyle = "#fff"; ctx.lineWidth = 1*dpr; ctx.beginPath(); ctx.arc(x,y,r+6*dpr,0,7); ctx.stroke(); }
       if(n===sel){ ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5*dpr; const pr = r + (8 + Math.sin(NET.t*.08)*3)*dpr; ctx.beginPath(); ctx.arc(x,y,pr,0,7); ctx.stroke(); }
-      if(f.labels && (k>.7 || n.kids>2 || n===sel || n===NET.hover) && !dim){ ctx.globalAlpha = dim?.15:.9; ctx.fillStyle = "#dfe9ef"; ctx.font = `${11*dpr}px ui-monospace,Menlo,Consolas,monospace`; ctx.textAlign="center"; ctx.fillText(n.name, x, y + r + 13*dpr); }
+      if((f.labels || tree) && (tree || k>.7 || n.kids>2 || n===sel || n===NET.hover) && !dim){ ctx.globalAlpha = .92; ctx.fillStyle = "#dfe9ef"; ctx.font = `${(tree?12:11)*dpr}px ui-monospace,Menlo,Consolas,monospace`; ctx.textAlign="center"; ctx.fillText(n.name, x, y + r + 14*dpr); }
       ctx.globalAlpha = 1;
     }
-    $("#nf-hud",w).textContent = `NODES ${NET.nodes.length} · LINKS ${NET.links.length} · ZOOM ${k.toFixed(2)}× · ${NET.alpha>0?"SETTLING":"STABLE"}`;
+    $("#nf-hud",w).textContent = tree ? `FAMILY TREE · ${NET.treeSet?NET.treeSet.size:0} STRAINS · ZOOM ${k.toFixed(2)}×` : `NODES ${NET.nodes.length} · LINKS ${NET.links.length} · ZOOM ${k.toFixed(2)}× · ${NET.alpha>0?"SETTLING":"STABLE"}`;
   }
-  function loop(){ if(!NET) return; if(NET.alpha>0) step(); draw(); NET.raf = requestAnimationFrame(loop); }
+  function loop(){ if(!NET) return; if(NET.alpha>0 && NET.mode==="web") step(); draw(); NET.raf = requestAnimationFrame(loop); }
 
   // interaction
   const ptrs = new Map(); let drag = null, pan = null, pinch = null, moved = 0;
-  const hit = (sx,sy) => { const [wx,wy] = S2W(sx,sy); let best=null, bd=1e9; for(const n of NET.nodes){ const d = Math.hypot(n.x-wx,n.y-wy); if(d < n.r+8/NET.cam.k && d<bd){bd=d;best=n;} } return best; };
+  const hit = (sx,sy) => { const [wx,wy] = S2W(sx,sy); let best=null, bd=1e9;
+    for(const n of NET.nodes){ if(NET.mode==="tree" && !(NET.treeSet&&NET.treeSet.has(n))) continue; const [px,py] = P(n); const d = Math.hypot(px-wx,py-wy); if(d < n.r*1.3+10/NET.cam.k && d<bd){bd=d;best=n;} } return best; };
   const local = e => { const r = cv.getBoundingClientRect(); return [e.clientX-r.left, e.clientY-r.top]; };
-  cv.addEventListener("pointerdown", e => { cv.setPointerCapture(e.pointerId); const [x,y] = local(e); ptrs.set(e.pointerId,[x,y]); moved = 0;
+  cv.addEventListener("pointerdown", e => { cv.setPointerCapture(e.pointerId); const [x,y] = local(e); ptrs.set(e.pointerId,[x,y]); moved = 0; NET.camT = null; NET.kT = null; hideHint();
     if(ptrs.size===2){ const [a,b] = [...ptrs.values()]; pinch = {d:Math.hypot(a[0]-b[0],a[1]-b[1]), k:NET.cam.k}; drag = pan = null; return; }
     const n = hit(x,y); if(n){ drag = n; cv.style.cursor="grabbing"; } else pan = {x, y, cx:NET.cam.x, cy:NET.cam.y}; });
   cv.addEventListener("pointermove", e => { const [x,y] = local(e);
     if(ptrs.has(e.pointerId)) ptrs.set(e.pointerId,[x,y]);
     if(pinch && ptrs.size===2){ const [a,b] = [...ptrs.values()]; NET.cam.k = clamp(pinch.k * Math.hypot(a[0]-b[0],a[1]-b[1]) / pinch.d, .15, 5); return; }
-    if(drag){ moved++; const [wx,wy] = S2W(x,y); drag.fx = wx; drag.fy = wy; reheat(.25); return; }
+    if(drag){ moved++; if(NET.mode==="web" && moved>2){ const [wx,wy] = S2W(x,y); drag.fx = wx; drag.fy = wy; reheat(.25); } return; }
     if(pan){ moved++; NET.cam.x = pan.cx + (x-pan.x); NET.cam.y = pan.cy + (y-pan.y); return; }
     const h = hit(x,y); if(h!==NET.hover){ NET.hover = h; if(h) sfx.hover(); cv.style.cursor = h?"pointer":"grab"; } });
   const up = e => { ptrs.delete(e.pointerId); if(ptrs.size<2) pinch = null;
-    if(drag){ if(moved<3){ drag.fx = drag.fy = null; select(drag); } else { savePos(); select(drag,true); } drag = null; }
-    else if(pan){ if(moved<3) select(null); pan = null; }
+    if(drag){ if(moved<3){ select(drag); } else if(NET.mode==="web"){ savePos(); select(drag,true); } drag = null; }
+    else if(pan){ if(moved<3 && NET.mode==="web") select(null); pan = null; }
     cv.style.cursor = "grab"; };
   cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
-  cv.addEventListener("wheel", e => { e.preventDefault(); const [x,y] = local(e); const [wx,wy] = S2W(x,y);
+  cv.addEventListener("wheel", e => { e.preventDefault(); NET.kT = null; NET.camT = null; hideHint(); const [x,y] = local(e); const [wx,wy] = S2W(x,y);
     NET.cam.k = clamp(NET.cam.k * (e.deltaY<0?1.12:1/1.12), .15, 5);
     const [nx,ny] = S2W(x,y); NET.cam.x += (nx-wx)*NET.cam.k; NET.cam.y += (ny-wy)*NET.cam.k; }, {passive:false});
-  cv.addEventListener("dblclick", e => { const n = hit(...local(e)); if(n){ n.fx = n.fy = null; reheat(.3); } });
+  cv.addEventListener("dblclick", e => { const n = hit(...local(e)); if(n && NET.mode==="web"){ n.fx = n.fy = null; reheat(.3); toast("Unpinned"); } });
+
+  // toolbar + hint
+  const zoomBy = m => { NET.kT = clamp((NET.kT||NET.cam.k)*m, .15, 5); NET.camT = {x:NET.cam.x*(NET.kT/NET.cam.k), y:NET.cam.y*(NET.kT/NET.cam.k)}; };
+  $("#nf-zin",w).onclick = () => zoomBy(1.3);
+  $("#nf-zout",w).onclick = () => zoomBy(1/1.3);
+  $("#nf-fit",w).onclick = fit;
+  $("#nf-back",w).onclick = () => { const h = NET.hist||[]; while(h.length){ const n = NET.byKey.get(h.pop()); if(n){ select(n,false,true); if(NET.mode==="web") center(n); break; } } $("#nf-back",w).disabled = !h.length; };
+  $("#nf-help",w).onclick = () => showHint(true);
+  $$("#nf-mode .chip",w).forEach(c => c.onclick = () => setMode(c.dataset.m));
+  function showHint(force){ if(!force && S.settings.netHintSeen) return; const h = $("#nf-hint",w); h.style.display = "block"; }
+  function hideHint(){ const h = $("#nf-hint",w); if(h && h.style.display!=="none" && h.dataset.sticky!=="1"){ /* keep until dismissed */ } }
+  $("#nf-hint-ok",w).onclick = () => { $("#nf-hint",w).style.display = "none"; S.settings.netHintSeen = true; save(); sfx.ok(); };
 
   // mobile: start zoomed on your strains
+  NET.mode = "web";
   if(innerWidth < 820) NET.cam.k = .8;
-  rebuild(); loop();
+  rebuild(); loop(); showHint(false);
+  setTimeout(() => { if(NET && !p.netPos) fit(); }, 2200);
 }
 
 /* ============================ PROJECT SETTINGS ============================ */
@@ -922,7 +1031,7 @@ function openSettings(){
     <div class="h-label" style="margin-bottom:8px">Data</div>
     <div class="row"><button class="btn" id="st-exp">⇩ Export everything</button><button class="btn" id="st-imp">⇪ Import file</button><button class="btn" id="st-tpl">⇩ AI strain template</button><button class="btn" id="st-siri">🎙 Siri / voice setup</button></div>
     <div class="tiny muted" style="margin-top:8px">All data stays on this device. Back up regularly with Export.</div>
-    <hr class="sep"><div class="row"><button class="btn danger" id="st-reset">Erase all data</button><span class="tiny muted mono">BlackBoxGreens · Phase 1 · v0.1.0</span></div>
+    <hr class="sep"><div class="row"><button class="btn danger" id="st-reset">Erase all data</button><span class="tiny muted mono">BlackBoxGreens · Phase 1 · v0.1.1</span></div>
     <div class="modal-actions"><button class="btn primary" data-close>Done</button></div>`, render);
   $$(".sw",m).forEach(b => b.onclick = () => { st.theme = b.dataset.t; $$(".sw",m).forEach(x=>x.classList.remove("on")); b.classList.add("on"); applySettings(); save(); sfx.ok(); });
   $("#st-hud",m).onchange = e => { st.hud = e.target.value; applySettings(); save(); };
