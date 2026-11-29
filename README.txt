@@ -1,6 +1,6 @@
 ==============================================================
   BLACKBOXGREENS  —  Breeding & Grow Diary
-  version 0.3.1
+  version 0.3.3
 ==============================================================
 
 BlackBoxGreens keeps track of cannabis / plant grows and breeding
@@ -219,12 +219,17 @@ between devices, use Export / Import (section 8).
    • Indica / Sativa / Ruderalis % is kept as a street label for
      plant shape, leaf width and flowering time — not chemistry.
 
-  STRAIN LIBRARY (v2): 100 well-known strains — landraces, classics,
-  OG/Chem, the Cookies family and CBD strains — with family trees,
-  street mix, chemotype, THC (and CBD) ranges, top terpenes,
-  flowering time and origin. These numbers come from AI general
-  knowledge and are marked LOW confidence: use RESEARCH-LIST.txt and
-  your AI to verify them. A researched import replaces the library
+  STRAIN LIBRARY (v3): 100 well-known strains — landraces, classics,
+  OG/Chem, the Cookies family and CBD strains. v3 was checked against
+  free public sources (Nov 2026):
+    • Leafly — median THC/CBD % and top-4 terpene ranking (88 strains)
+    • SeedFinder — breeder-stated lineage + flowering days (80 strains)
+    • Kannapedia — DNA sample IDs + nearest-relative notes (59 strains)
+  Values with a web source are MEDIUM confidence; anything still marked
+  "AI" is a LOW-confidence starting point. Open a strain to see its
+  sources, other claimed lineages, DNA notes and a Kannapedia link.
+  Use RESEARCH-LIST.txt and your AI for the rest. A researched import
+  replaces the library
   entry (same dot in the web, your tags kept).
 
 
@@ -256,7 +261,8 @@ between devices, use Export / Import (section 8).
     "Web" switches back.
 
   CUSTOMIZING
-  • COLOR BY: species mix, chemotype, THC, origin, flowering type,
+  • COLOR BY: species mix, chemotype, THC, origin (by world region,
+    with a key), flowering type,
     mold resistance, generation.  SIZE BY: offspring, stability,
     or uniform.
   • Toggles (street type, chemotype, flowering, min THC, mine /

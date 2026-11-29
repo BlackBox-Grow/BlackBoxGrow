@@ -749,7 +749,11 @@ function openStrain(s, isNew){
       <label class="f">Mother${txt("lineage.mother.name")}</label><label class="f">Father${txt("lineage.father.name")}</label>
       <label class="f">Other parents${list("lineage.extra_parents","for 3-way crosses")}</label>
       <label class="f">Status${sel("lineage.status",["known","disputed","secret","unknown","landrace"])}</label>
-      <label class="f">Confidence${sel("lineage.confidence",["unknown","low","medium","high","disputed"])}</label></div></fieldset>
+      <label class="f">Confidence${sel("lineage.confidence",["unknown","low","medium","high","disputed"])}</label>
+      <label class="f">Kannapedia ID${txt("lineage.kannapedia_id","RSP10070")}</label></div>
+      ${(get(s,"lineage.kannapedia_id"))?`<div class="tiny" style="margin-top:6px"><a href="https://www.kannapedia.net/strains/${esc(String(get(s,"lineage.kannapedia_id")).toLowerCase())}" target="_blank" style="color:var(--accent2)">Open DNA report on Kannapedia ↗</a></div>`:""}
+      ${(get(s,"lineage.alternate_lineages")||[]).length?`<div class="tiny muted" style="margin-top:8px">Other claimed lineages:</div>${get(s,"lineage.alternate_lineages").map(a=>`<div class="small">• ${esc(typeof a==="string"?a:(a&&a.text)||"")}</div>`).join("")}`:""}
+      <label class="f" style="margin-top:8px">Lineage notes<textarea data-p="lineage.notes">${esc(get(s,"lineage.notes")||"")}</textarea></label></fieldset>
     <fieldset><legend>Chemotype (science)</legend><div class="form-grid" style="grid-template-columns:repeat(auto-fill,minmax(130px,1fr))">
       <label class="f">Type${sel("chemotype.type",["I","II","III","IV"])}</label><label class="f">BT/BD${sel("chemotype.bt_bd_genotype",["BT/BT","BT/BD","BD/BD","B0/B0"])}</label></div>
       <div class="grid" style="margin-top:10px">${rangeInputs(s,"chemotype.thc_pct","THC","%")}${rangeInputs(s,"chemotype.cbd_pct","CBD","%")}${rangeInputs(s,"chemotype.cbg_pct","CBG","%")}</div>
@@ -814,11 +818,21 @@ function heat(t){ // 0..1 cool->hot
   const stops = [[60,140,255],[60,255,190],[255,230,80],[255,90,70]]; const x = clamp(t,0,1)*(stops.length-1), i = Math.min(stops.length-2, Math.floor(x)), f = x-i;
   return `rgb(${stops[i].map((v,k)=>Math.round(v+(stops[i+1][k]-v)*f))})`; }
 function hashHue(str){ let h=0; for(const c of String(str)) h = (h*31 + c.charCodeAt(0))>>>0; return h%360; }
+const ZONES = [["North America","#4dc3ff"],["Mexico / Central Am. / Caribbean","#ffb347"],["South America","#ffe14a"],["Europe","#b8c4ff"],["Africa","#5dffb0"],["Middle East","#ff7ad9"],["Central & South Asia","#c47bff"],["East & Southeast Asia","#ff6b6b"],["Oceania","#7ee0d0"]];
+function originZone(s){ const lat = get(s,"origin.map_point.lat"), lon = get(s,"origin.map_point.lon"); if(lat==null || lon==null) return null;
+  if(lat < -10 && lon > 110) return "Oceania";
+  if(lon < -30){ if(lat >= 25 || (lat >= 15 && lon < -115)) return "North America"; if(lat >= 7 && lon < -77) return "Mexico / Central Am. / Caribbean"; return "South America"; }
+  if(lat >= 12 && lat <= 42 && lon >= 34 && lon <= 60) return "Middle East";
+  if(lat > 35 && lon >= -25 && lon < 45) return "Europe";
+  if(lat <= 37 && lon >= -20 && lon < 52) return "Africa";
+  if(lon >= 45 && lon < 92) return "Central & South Asia";
+  if(lon >= 92) return "East & Southeast Asia";
+  return null; }
 const TRAITS = {
   species:{label:"Species", color:s=>speciesColor(s), legend:()=>[["Indica","rgb(150,105,255)"],["Sativa","rgb(80,255,150)"],["Ruderalis","rgb(255,180,70)"],["Blends mix by %",null]]},
   chemotype:{label:"Chemotype", color:s=>CHEMO[get(s,"chemotype.type")]||"#5c6b75", legend:()=>[["Type I · THC",CHEMO.I],["Type II · balanced",CHEMO.II],["Type III · CBD",CHEMO.III],["Type IV · CBG",CHEMO.IV],["Unknown","#5c6b75"]]},
   thc:{label:"THC", color:s=>{ const t = get(s,"chemotype.thc_pct")||{}; const v = t.avg??(t.min!=null&&t.max!=null?(t.min+t.max)/2:null); return v==null?"#5c6b75":heat(v/30); }, legend:()=>[["0%",heat(0)],["10%",heat(.33)],["20%",heat(.66)],["30%+",heat(1)],["No data","#5c6b75"]]},
-  origin:{label:"Origin", color:s=>{ const r = get(s,"origin.geographic_region"); return r?`hsl(${hashHue(r.split(/[(,/]/)[0].trim())},85%,62%)`:"#5c6b75"; }, legend:()=>[["Hue = region",null],["Unknown","#5c6b75"]]},
+  origin:{label:"Origin", color:s=>{ const z = originZone(s); return z ? ZONES.find(x=>x[0]===z)[1] : "#5c6b75"; }, legend:()=>ZONES.map(z=>[z[0],z[1]]).concat([["Unknown","#5c6b75"]])},
   flowering:{label:"Flowering", color:s=>({photoperiod:"#4dc3ff",autoflower:"#ffb347",fast_version:"#ff7ad9"}[get(s,"growth.flowering_trigger")]||"#5c6b75"), legend:()=>[["Photoperiod","#4dc3ff"],["Autoflower","#ffb347"],["Fast version","#ff7ad9"],["Unknown","#5c6b75"]]},
   mold:{label:"Mold resist.", color:s=>{ const v = get(s,"resistance.mold_bud_rot_1to5"); return v==null?"#5c6b75":heat(1-(v-1)/4); }, legend:()=>[["5 · strong",heat(0)],["3",heat(.5)],["1 · weak",heat(1)],["No data","#5c6b75"]]},
   generation:{label:"Generation", color:s=>{ const g = get(s,"identity.generation")||"unknown"; return g==="landrace"?"#c8a96a":g==="IBL"?"#5dffb0":g==="unknown"?"#5c6b75":`hsl(${hashHue(g)},80%,62%)`; }, legend:()=>[["Landrace","#c8a96a"],["IBL","#5dffb0"],["Others by hue",null]]}
@@ -1157,7 +1171,7 @@ function openSettings(){
     <div class="h-label" style="margin-bottom:8px">Data</div>
     <div class="row"><button class="btn" id="st-exp">⇩ Export everything</button><button class="btn" id="st-imp">⇪ Import file</button><button class="btn" id="st-tpl">⇩ AI strain template</button><button class="btn" id="st-siri">🎙 Siri / voice setup</button></div>
     <div class="tiny muted" style="margin-top:8px">All data stays on this device. Back up regularly with Export.</div>
-    <hr class="sep"><div class="row"><button class="btn danger" id="st-reset">Erase all data</button><span class="tiny muted mono">BlackBoxGreens · v0.3.1</span></div>
+    <hr class="sep"><div class="row"><button class="btn danger" id="st-reset">Erase all data</button><span class="tiny muted mono">BlackBoxGreens · v0.3.3</span></div>
     <div class="modal-actions"><button class="btn primary" data-close>Done</button></div>`, render);
   $$(".sw",m).forEach(b => b.onclick = () => { st.theme = b.dataset.t; $$(".sw",m).forEach(x=>x.classList.remove("on")); b.classList.add("on"); applySettings(); save(); sfx.ok(); });
   $("#st-hud",m).onchange = e => { st.hud = e.target.value; applySettings(); save(); };

@@ -1,86 +1,71 @@
 ==============================================================
   BLACKBOXGREENS — STRAIN RESEARCH LIST
-  Library v2 · 100 strains · generated Nov 2026
+  Library v3 · 100 strains · web-checked 29 Nov 2026
 ==============================================================
 
-WHAT'S ALREADY FILLED IN (from AI general knowledge)
-  • Family tree (mother / father / extra parents), lineage status
-  • Street mix (indica / sativa / ruderalis %)
-  • Chemotype type (I–IV), THC range, CBD range for CBD strains
-  • Top terpenes (names only, no %), aroma words
-  • Flowering weeks, flowering trigger (photo / auto), stretch
-  • Origin region + map point, generation, stability guess
+WHAT v3 FILLED IN FROM FREE PUBLIC SOURCES
+  • Leafly: median THC % / CBD % and top-4 terpene ranking — 88 strains
+  • SeedFinder: breeder-stated lineage + flowering days — 80 strains
+  • Kannapedia: DNA sample ID + nearest-relative notes — 59 strains
+  • Each strain lists its sources (with links) in the strain editor.
+  Web-sourced values = MEDIUM confidence. Anything still tagged "AI"
+  is LOW confidence.
 
-  Confidence: lineage = medium (well documented) or low/disputed;
-  every NUMBER = LOW. Treat them as starting points.
+  Note: the Leafly number is a MEDIAN of tested samples, not a range.
+  The min/max around it is still the AI estimate, widened so the median
+  fits inside it.
 
-WHAT IS STILL EMPTY OR NEEDS VERIFYING (for every strain)
-  [ ] THC / CBD ranges from lab results (COAs)      -> raise to medium/high
-  [ ] Terpene percentages (lab)                     -> pct_min / pct_max
-  [ ] Height indoor/outdoor (cm), yield (g/m², g/plant)
-  [ ] Mold, mildew, pest, cold, heat, drought resistance (1–5)
-  [ ] Hermaphrodite risk, difficulty (1–5)
-  [ ] Kannapedia ID (DNA-tested relationships)
-  [ ] Lineage check: breeder's own statement + SeedFinder/PhenoDB
-  [ ] Real sources (URLs) for each value
+STILL MISSING FOR EVERY STRAIN (no free source had these)
+  [ ] Terpene PERCENTAGES (Leafly gives rank only)
+  [ ] Height (cm) and yield (g/m², g/plant)
+  [ ] Mold / mildew / pest / cold / heat / drought (1–5), herm risk
+  [ ] BT/BD genotype
+  -> Best sources: your own grows, breeder pages, lab COAs.
 
-HOW TO DO IT FAST (with your AI)
-  1. In BlackBoxGreens: Settings > "AI strain template" (or use
-     blackbox-greens-strain-researcher.json).
+STRAINS WITH NO LAB DATA FOUND (THC/CBD still AI-only)
+  Chitral Kush, Lebanese, Mexican, Oaxacan, Punto Rojo, South Indian,
+  Swazi, Kilimanjaro, Brazilian, Ruderalis, Lowryder, Thin Mint GSC
+
+STRAINS WITH NO WEB SOURCE AT ALL
+  Lebanese, Brazilian
+
+FLOWERING TIME STILL AI-ONLY
+  Afghani, Mazar-i-Sharif, Lebanese, Thai, Brazilian, Stardawg,
+  Wedding Cake, Ice Cream Cake, Runtz, Forbidden Fruit, Lemon Tree,
+  Animal Mints, Charlotte's Web, Harle-Tsu, Ringo's Gift
+
+LINEAGE STILL DISPUTED (sources disagree; both versions saved)
+  Northern Lights, Big Bud, Trainwreck, Cheese, Amnesia Haze,
+  Strawberry Cough, Green Crack, Purple Urkle, Bubba Kush,
+  Pineapple Express (Trainwreck × Hawaiian vs Big Bud × Hawaiian Skunk),
+  OG Kush, Sour Diesel, Tahoe OG, Pink Panties, Triangle Kush,
+  Grape Ape, Purple Haze, Charlotte's Web
+
+DNA RED FLAGS WORTH KNOWING (Kannapedia)
+  • Strawberry Cough ≈ Green Crack (distance 0.008): likely the same cut
+    sold under two names.
+  • Blue Dream samples match Durban Poison samples: likely mislabeled.
+  • Grape Ape sample matches "Headcheese": likely mislabeled.
+  • Purple Urkle sits next to Runtz: probably a sample/batch artifact.
+  • Many 2016 StrainSEEK samples cluster together loosely, so treat those
+    matches as weak.
+  • Supporting evidence: Chem '91 close to Original Diesel; Master Kush
+    close to Hindu Kush; Headband close to Skywalker/Triangle OG;
+    Stardawg close to Chem #4; GMO close to Fatso/Garlic.
+
+PARENTS NOT IN THE LIBRARY (shown as grey "ghost" nodes)
+  Alien Cookies, Blue Power, Burmese Kush, California Orange,
+  Chem's Sister, Chocolate Diesel, Colombian × Starfighter, Face Off OG,
+  G13 Haze, Grapefruit, Hawaiian, Jack the Ripper, MK Ultra,
+  Mendocino Purps, NYC Diesel, Purple Afghani, Purple Thai, Sherbert Bx1,
+  Skunk Haze, Snowman, Sour Apple, Sour Dubb, South Florida OG,
+  Swiss landrace, The Y, Tres Dawg, William's Wonder
+  (Kannapedia has DNA samples for Face Off OG RSP10146 and
+   NYC Diesel RSP10028.)
+
+HOW TO FINISH THE REST WITH YOUR AI
+  1. In BlackBoxGreens: Settings > "AI strain template".
   2. Upload it to Claude / ChatGPT / Gemini (one with web browsing).
-  3. Paste one batch below, e.g.:
-       "Fill this out for these strains: Afghani (landrace),
-        Hindu Kush (landrace), ... Use the breeder in brackets."
-  4. Save the reply as .json -> Strains tab > Import .json.
-     If the strain is already in the library, the researched version
-     REPLACES it (same dot in the web, your tags kept) and becomes
-     one of YOUR strains with its sources attached.
-
-  Tip: keep batches to ~5–10 strains so the AI doesn't cut corners.
-
---------------------------------------------------------------
- PRIORITY 1 — foundation landraces (most of the web hangs off these)
---------------------------------------------------------------
-  Batch L1: Afghani (Landrace), Hindu Kush (Landrace), Mazar-i-Sharif (Landrace), Chitral Kush (Landrace), Lebanese (Landrace), Nepalese (Landrace), Thai (Landrace)
-  Batch L2: Colombian Gold (Landrace), Acapulco Gold (Landrace), Panama Red (Landrace), Mexican (Landrace), Oaxacan (Landrace), Punto Rojo (Landrace), South Indian (Landrace)
-  Batch L3: Durban Poison (Landrace), Malawi Gold (Landrace), Swazi (Landrace), Kilimanjaro (Landrace), Brazilian (Landrace), Jamaican Lamb's Bread (Landrace), Ruderalis (Wild population)
-  Batch L4: Maui Wowie (Landrace / Hawaii)
-
---------------------------------------------------------------
- PRIORITY 2 — disputed / unknown lineage (verify parents first)
---------------------------------------------------------------
-  Batch D1: Northern Lights (Unknown (Sensi Seeds line)), White Widow (Green House Seeds), Big Bud (Unknown (Sensi Seeds line)), Hash Plant (Sensi Seeds), Blueberry (DJ Short), Trainwreck (Unknown (Northern California)), Amnesia Haze (Unknown (Netherlands)), Strawberry Cough (Unknown (Kyle Kushman link))
-  Batch D2: Cinderella 99 (Brothers Grimm), Green Crack (Unknown (Cecil C.)), Bubblegum (Indiana Bubblegum / Serious Seeds), Purple Urkle (Unknown (Mendocino clone)), Master Kush (Dutch Passion / Sensi), Bubba Kush (Unknown (Bubba, Los Angeles)), Lowryder (The Joint Doctor), Chemdawg (Chemdog (clone-only))
-  Batch D3: OG Kush (Josh D (clone selection)), Sour Diesel (Unknown (East Coast)), Larry OG (Unknown (Orange County)), Banana Kush (Unknown (Los Angeles)), Pink Panties (Unknown), Triangle Kush (Unknown (Florida)), Purple Haze (Unknown), Charlotte's Web (Stanley Brothers (hemp))
-
---------------------------------------------------------------
- PRIORITY 3 — everything else in the library
---------------------------------------------------------------
-  Batch S1: Skunk #1 (Sacred Seeds), Haze (Haze Brothers), Super Silver Haze (Green House Seeds), Jack Herer (Sensi Seeds), Shiva Skunk (Sensi Seeds), Super Skunk (Sensi Seeds), Blue Dream (Unknown (Santa Cruz)), AK-47 (Serious Seeds)
-  Batch S2: Cheese (Exodus (UK clone)), Lemon Skunk (DNA Genetics), Super Lemon Haze (Green House Seeds), Critical Mass (Mr. Nice Seeds), Granddaddy Purple (Ken Estes), Purple Kush (Unknown (Oakland)), Tangie (DNA Genetics / Crockett), Pineapple Express (G13 Labs)
-  Batch S3: Headband (Unknown (Southern California)), SFV OG (San Fernando Valley (clone)), Tahoe OG (Unknown (Lake Tahoe)), Fire OG (Unknown (Los Angeles)), Ghost OG (Unknown (clone)), Stardawg (Top Dawg Seeds), Gorilla Glue #4 (GG Strains (Joesy Whales)), GMO Cookies (Mamiko Seeds)
-  Batch S4: Girl Scout Cookies (Cookie Fam), Thin Mint GSC (Cookie Fam), Animal Cookies (Unknown (Cookie Fam lineage)), Sunset Sherbet (Mr. Sherbinski), Gelato (Cookie Fam / Sherbinski), Wedding Cake (Seed Junky Genetics), Ice Cream Cake (Seed Junky Genetics), Do-Si-Dos (Archive Seed Bank)
-  Batch S5: Biscotti (Cookie Fam), Zkittlez (3rd Gen Family / Terp Hogz), Runtz (Cookies / Runtz team), Purple Punch (Supernova Gardens), Mimosa (Symbiotic Genetics), Clementine (Crockett Family Farms), Apple Fritter (Lumpy's / Sin City), MAC (Capulator)
-  Batch S6: Cherry Pie (Unknown (Cookie Fam lineage)), Forbidden Fruit (Chameleon Extracts), Lemon Tree (Lemon Tree Inc.), Gary Payton (Cookies / Powerzzzup), Jealousy (Seed Junky Genetics), Animal Mints (Seed Junky Genetics), Grape Ape (Apothecary Genetics / Barney's), Cannatonic (Resin Seeds)
-  Batch S7: ACDC (Phenotype of Cannatonic), Harlequin (Unknown (Northern California)), Sour Tsunami (Lawrence Ringo (SoHum Seeds)), Harle-Tsu (Southern Humboldt Seed Collective), Ringo's Gift (Southern Humboldt Seed Collective), Pennywise (Unknown (Jack the Ripper line))
-
---------------------------------------------------------------
- PRIORITY 4 — parents NOT in the library yet (dashed dots in the web)
---------------------------------------------------------------
-  Research these as NEW strains so their families connect:
-  Batch N1: Alien Cookies, Blue Power, California Orange, Chem's Sister, Chocolate Diesel, Colombian x Starfighter, Face Off OG, G13 Haze
-  Batch N2: Grapefruit, Hawaiian, Jack the Ripper, MK Ultra, Mendocino Purps, NYC Diesel, Purple Afghani, Purple Thai
-  Batch N3: Sherbert Bx1, Skunk Haze, Snowman, Sour Apple, Sour Dubb, South Florida OG, The Y, Tres Dawg
-  Batch N4: William's Wonder
-
---------------------------------------------------------------
- OPTIONAL — popular strains worth adding later
---------------------------------------------------------------
-  Gelato #33, Gelato #41, Cereal Milk, White Runtz, Pink Runtz,
-  Kush Mints, Lemon Cherry Gelato, Permanent Marker, Blue Zushi,
-  Super Boof, Rainbow Belts, Gushers, Oreoz, Black Cherry Punch,
-  Northern Lights #5, Skunk #1 (Sensi), G13, Chocolope, Lemon OG,
-  Ghost Train Haze, XJ-13, Strawberry Banana, Papaya, LA Confidential,
-  Kosher Kush, Platinum OG, Cookies and Cream, Peanut Butter Breath,
-  Durban Poison (other breeders' versions), autoflowers you grow.
-==============================================================
+  3. Ask it to research the strains above, then import the .json it
+     gives back. A researched import replaces the library entry and
+     keeps your tags and notes.
