@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#05080a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="BlackBoxGreens">
+<title>BlackBoxGreens</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body class="theme-chlorophyll hud-balanced">
+<canvas id="bg"></canvas>
+<div id="grid-overlay"></div>
+
+<header id="topbar" class="glass">
+  <button id="btn-home" class="brand" title="Home">
+    <span class="brand-mark"></span>
+    <span class="brand-text">BLACKBOX<b>GREENS</b></span>
+  </button>
+  <div id="crumb" class="mono"></div>
+  <div class="top-actions">
+    <button id="btn-settings" class="icon-btn" title="Settings">⚙</button>
+  </div>
+</header>
+
+<main id="view"></main>
+
+<div id="modal-root"></div>
+<div id="toast-root"></div>
+
+<script src="data/template.js"></script>
+<script src="data/sample-strains.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

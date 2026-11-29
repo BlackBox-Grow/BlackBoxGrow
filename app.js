@@ -1,0 +1,1062 @@
+/* BlackBoxGreens — Phase 1
+   Plain JavaScript, no dependencies. Data is stored on this device (localStorage).
+   Sections: utils · store · sound · background · router · views · modals · network · hub · io */
+(function(){
+"use strict";
+
+/* ============================ UTILS ============================ */
+const $ = (s, r=document) => r.querySelector(s);
+const $$ = (s, r=document) => Array.from(r.querySelectorAll(s));
+const uid = (p="id") => p + "_" + Math.random().toString(36).slice(2,9) + Date.now().toString(36).slice(-4);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+const num = v => (v === "" || v === null || v === undefined || isNaN(+v)) ? null : +v;
+const todayISO = () => new Date().toISOString().slice(0,10);
+const DAY = 864e5;
+const daysBetween = (a,b) => Math.floor((startOfDay(b) - startOfDay(a)) / DAY);
+const startOfDay = d => { const x = new Date(d); x.setHours(0,0,0,0); return x; };
+const fmtDate = d => d ? new Date(d).toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"}) : "—";
+const norm = s => String(s||"").toLowerCase().replace(/[^a-z0-9#]+/g,"");
+function el(html){ const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content.firstElementChild; }
+function get(o, path){ return path.split(".").reduce((a,k)=> a==null?undefined:a[k], o); }
+function set(o, path, v){ const ks = path.split("."); let c = o; ks.slice(0,-1).forEach(k=>{ if(c[k]==null||typeof c[k]!=="object") c[k]={}; c=c[k]; }); c[ks[ks.length-1]] = v; }
+function download(name, text, type="application/json"){
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text],{type})); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href); a.remove();}, 500);
+}
+function pickFile(accept){ return new Promise(res=>{ const i=document.createElement("input"); i.type="file"; i.accept=accept; i.onchange=()=>res(i.files[0]); i.click(); }); }
+
+/* ============================ STORE ============================ */
+const KEY = "blackboxgreens.v1";
+const THEMES = [
+  {id:"ember", name:"Ember", color:"#ff4b3e"},
+  {id:"amber", name:"Amber Resin", color:"#ff9a2e"},
+  {id:"limonene", name:"Limonene", color:"#ffe14a"},
+  {id:"cryo", name:"Cryo", color:"#3ec5ff"},
+  {id:"chlorophyll", name:"Chlorophyll", color:"#3dff8f"},
+  {id:"anthocyanin", name:"Anthocyanin", color:"#b06bff"},
+  {id:"trichome", name:"Trichome", color:"#e6f3ff"}
+];
+const STAGES = ["seedling","veg","flower","dry","cure","done"];
+const ACTIONS = ["watered","fed","flushed","topped","trained","defoliated","transplanted","ipm spray","pH checked"];
+
+function defaultState(){
+  return {
+    version:1,
+    settings:{theme:"chlorophyll", hud:"balanced", lowPower:false, sound:true, volume:.5, units:"metric", notify:false},
+    strains: (window.BBG_SAMPLE_STRAINS||[]).map(s => ({...s, id: uid("st"), source:"library", updated: Date.now()})),
+    projects: [],
+    route: {view:"home"}
+  };
+}
+let S;
+try { S = JSON.parse(localStorage.getItem(KEY)) || defaultState(); } catch(e){ S = defaultState(); }
+S.settings = Object.assign(defaultState().settings, S.settings||{});
+let saveT;
+function flush(){ clearTimeout(saveT); saveT = null; try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){ toast("Storage full — export a backup"); } }
+function save(){ clearTimeout(saveT); saveT = setTimeout(flush, 120); }
+addEventListener("pagehide", flush); document.addEventListener("visibilitychange", () => { if(document.hidden) flush(); });
+const project = id => S.projects.find(p => p.id === id);
+const strainById = id => S.strains.find(s => s.id === id);
+const sName = s => get(s,"identity.name") || "Unnamed";
+function findStrainByName(name){ if(!name) return null; const n = norm(name);
+  return S.strains.find(s => norm(sName(s))===n || (get(s,"identity.aliases")||[]).some(a=>norm(a)===n)); }
+
+/* ============================ UNITS ============================ */
+const imperial = () => S.settings.units === "imperial";
+const cmTo = v => v==null?null:(imperial()? +(v/2.54).toFixed(1) : +v);
+const toCm = v => v==null?null:(imperial()? +(v*2.54).toFixed(1) : +v);
+const cTo = v => v==null?null:(imperial()? +(v*9/5+32).toFixed(1) : +v);
+const toC = v => v==null?null:(imperial()? +((v-32)*5/9).toFixed(1) : +v);
+const uLen = () => imperial()?"in":"cm";
+const uTemp = () => imperial()?"°F":"°C";
+
+/* ============================ SOUND ============================ */
+let AC;
+function tone(freq=660, dur=.07, type="sine", vol=1, slide=0){
+  if(!S.settings.sound) return;
+  try{
+    AC = AC || new (window.AudioContext||window.webkitAudioContext)();
+    const t = AC.currentTime, o = AC.createOscillator(), g = AC.createGain(), f = AC.createBiquadFilter();
+    f.type="lowpass"; f.frequency.value = 2400;
+    o.type=type; o.frequency.setValueAtTime(freq,t); if(slide) o.frequency.exponentialRampToValueAtTime(freq*slide, t+dur);
+    const v = .05 * S.settings.volume * vol;
+    g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(v,t+.008); g.gain.exponentialRampToValueAtTime(.0001,t+dur);
+    o.connect(f); f.connect(g); g.connect(AC.destination); o.start(t); o.stop(t+dur+.02);
+  }catch(e){}
+}
+const sfx = {
+  tap:()=>tone(880,.05,"sine",.7),
+  toggle:on=>tone(on?990:620,.07,"triangle",.8),
+  open:()=>{tone(420,.12,"sine",.7,1.8);},
+  close:()=>{tone(700,.1,"sine",.6,.55);},
+  ok:()=>{tone(660,.08,"sine",.8); setTimeout(()=>tone(990,.12,"sine",.8),70);},
+  warn:()=>tone(240,.16,"square",.4),
+  settle:()=>tone(1320,.25,"sine",.35,.5),
+  hover:()=>tone(1600,.02,"sine",.25)
+};
+document.addEventListener("click", e => { const b = e.target.closest("button,.chip,.choice,.sw,.tab"); if(b && !b.dataset.silent) sfx.tap(); }, true);
+
+/* ============================ BACKGROUND ============================ */
+const bg = $("#bg"), bctx = bg.getContext("2d"); let parts = [];
+function sizeBg(){ bg.width = innerWidth*devicePixelRatio; bg.height = innerHeight*devicePixelRatio;
+  const n = S.settings.hud==="full"?90:S.settings.hud==="clean"?0:45;
+  parts = Array.from({length:n},()=>({x:Math.random()*bg.width,y:Math.random()*bg.height,r:Math.random()*1.6+.3,v:Math.random()*.25+.05,a:Math.random()*.5+.15})); }
+function accentRGB(){ return getComputedStyle(document.body).getPropertyValue("--accent-rgb").trim() || "61,255,143"; }
+let bgRGB = "61,255,143";
+function bgLoop(){
+  if(!S.settings.lowPower && parts.length){
+    bctx.clearRect(0,0,bg.width,bg.height);
+    for(const p of parts){ p.y -= p.v*devicePixelRatio; if(p.y<-5){p.y=bg.height+5;p.x=Math.random()*bg.width;}
+      bctx.fillStyle=`rgba(${bgRGB},${p.a})`; bctx.beginPath(); bctx.arc(p.x,p.y,p.r*devicePixelRatio,0,7); bctx.fill(); }
+  } else bctx.clearRect(0,0,bg.width,bg.height);
+  requestAnimationFrame(bgLoop);
+}
+addEventListener("resize", sizeBg);
+
+function applySettings(){
+  const b = document.body;
+  b.className = b.className.replace(/\b(theme|hud)-\S+/g,"").replace(/\blow-power\b/,"").trim();
+  b.classList.add("theme-"+S.settings.theme, "hud-"+S.settings.hud);
+  if(S.settings.lowPower) b.classList.add("low-power");
+  bgRGB = accentRGB(); sizeBg();
+  const meta = $('meta[name="theme-color"]'); if(meta) meta.content = "#05080a";
+}
+
+/* ============================ TOAST ============================ */
+function toast(msg){ const t = el(`<div class="toast glass bracket">${esc(msg)}</div>`); $("#toast-root").appendChild(t); setTimeout(()=>t.remove(), 2600); }
+
+/* ============================ ROUTER ============================ */
+function go(route){ S.route = route; save(); render(); }
+function render(){
+  const r = S.route || {view:"home"};
+  const v = $("#view"); v.innerHTML = "";
+  if(r.view === "project" && project(r.id)) renderProject(v, project(r.id), r.tab);
+  else { S.route = {view:"home"}; renderHome(v); }
+  $("#view").scrollTop = 0;
+}
+$("#btn-home").onclick = () => { sfx.close(); go({view:"home"}); };
+$("#btn-settings").onclick = () => openSettings();
+
+/* ============================ HOME ============================ */
+function renderHome(v){
+  $("#crumb").textContent = "// HOME · " + S.projects.length + " PROJECTS · " + S.strains.length + " STRAINS";
+  const pg = el(`<div class="page">
+    <div class="spread" style="margin:6px 0 16px">
+      <div><div class="h-label">Command Center</div><h1 style="font-size:26px;margin-top:4px">Your Projects</h1></div>
+      <div class="row">
+        <button class="btn" id="h-import">⇪ Import file</button>
+        <button class="btn primary" id="h-new">＋ New project</button>
+      </div>
+    </div>
+    <div class="grid cards" id="h-list"></div>
+    <hr class="sep">
+    <div class="grid cards">
+      <div class="glass bracket card"><div class="h-label">Strain catalog</div><div class="stat" style="margin:6px 0">${S.strains.length}</div>
+        <div class="small muted">${S.strains.filter(s=>s.source==="user").length} yours · ${S.strains.filter(s=>s.source==="library").length} library</div>
+        <div class="row" style="margin-top:10px"><button class="btn sm" id="h-cat">Open catalog</button></div></div>
+      <div class="glass bracket card"><div class="h-label">Theme</div><div style="font-size:20px;margin:8px 0" class="accent">${esc(THEMES.find(t=>t.id===S.settings.theme).name)}</div>
+        <div class="small muted">7 themes · HUD intensity · sounds — in Settings</div></div>
+    </div>
+  </div>`);
+  const list = $("#h-list", pg);
+  if(!S.projects.length) list.appendChild(el(`<div class="glass card empty" style="grid-column:1/-1">No projects yet.<br><br><button class="btn primary" id="h-new2">＋ Start your first project</button></div>`));
+  S.projects.forEach(p => {
+    const day = daysBetween(p.started, new Date());
+    const linked = p.linkedId && project(p.linkedId);
+    const c = el(`<div class="glass bracket proj">
+      <div class="spread"><span class="tag a">${p.mode==="breed"?"Breeding":"Growing"}</span><span class="tag">${p.env}</span></div>
+      <h2 style="font-size:19px">${esc(p.name)}</h2>
+      <div class="row small muted"><span>Day <b class="accent">${Math.max(0,day)}</b></span><span>·</span><span>${esc(p.stage||"—").toUpperCase()}</span>
+      ${p.mode==="grow"?`<span>·</span><span>${(p.entries||[]).length} entries</span>`:`<span>·</span><span>${(p.crosses||[]).length} crosses</span>`}</div>
+      ${linked?`<div class="tiny mono muted">⇄ LINKED: ${esc(linked.name)}</div>`:""}
+    </div>`);
+    c.onclick = () => { sfx.open(); go({view:"project", id:p.id, tab: p.mode==="grow"?"hub":"network"}); };
+    list.appendChild(c);
+  });
+  v.appendChild(pg);
+  const nb = () => openNewProject();
+  $("#h-new",pg).onclick = nb; const n2 = $("#h-new2",pg); if(n2) n2.onclick = nb;
+  $("#h-import",pg).onclick = importFlow;
+  $("#h-cat",pg).onclick = () => openCatalogModal();
+}
+
+/* ============================ PROJECT ============================ */
+function tabsFor(p){
+  const t = [["hub","Hub"],["network","Network"],["strains","Strains"]];
+  if(p.mode==="grow") t.push(["diary","Diary"]); else t.push(["crosses","Crosses"],["diary","Log"]);
+  t.push(["settings","Project"]); return t;
+}
+function renderProject(v, p, tab){
+  tab = tab || (p.mode==="grow"?"hub":"network");
+  $("#crumb").textContent = `// ${p.mode==="breed"?"BREED":"GROW"} · ${p.name} · ${tab}`;
+  const pg = el(`<div class="page"><div class="spread" style="margin:4px 0 10px">
+      <div><div class="h-label">${p.mode==="breed"?"Breeding project":"Grow project"} · ${esc(p.env)}</div><h1 style="font-size:22px;margin-top:3px">${esc(p.name)}</h1></div>
+      <div class="row small mono muted">DAY <span class="stat" style="font-size:22px">${Math.max(0,daysBetween(p.started,new Date()))}</span></div>
+    </div>
+    <div class="tabs glass">${tabsFor(p).map(([k,l])=>`<button class="tab ${k===tab?"on":""}" data-t="${k}">${l}</button>`).join("")}</div>
+    <div id="tabbody"></div></div>`);
+  $$(".tab",pg).forEach(b => b.onclick = () => { stopNet(); go({view:"project", id:p.id, tab:b.dataset.t}); });
+  v.appendChild(pg);
+  const body = $("#tabbody", pg);
+  stopNet();
+  ({hub:renderHub, network:renderNetwork, strains:renderStrains, diary:renderDiary, crosses:renderCrosses, settings:renderProjectSettings}[tab]||renderHub)(body, p);
+}
+
+/* ---------- New project wizard ---------- */
+function openNewProject(){
+  const st = {mode:null, env:"indoor", lib:true, name:""};
+  const m = modal(`<h2>New project</h2><div class="muted small">Breeding or growing? This changes the layout and tools.</div>
+    <div class="choice-grid">
+      <button class="choice" data-mode="breed"><b>🧬 Breeding</b><span class="small muted">Crosses, generations (F1–F6, BX, S1), lineage web, pollen &amp; seed records. Opens on the network web.</span></button>
+      <button class="choice" data-mode="grow"><b>🌱 Growing</b><span class="small muted">Diary, countdowns, days-since timers, stage tracking and comparisons. Opens on the ring hub.</span></button>
+    </div>
+    <div class="form-grid">
+      <label class="f">Project name<input type="text" id="np-name" placeholder="e.g. Winter Tent 2026"></label>
+      <label class="f">Environment<select id="np-env"><option value="indoor">Indoor</option><option value="outdoor">Outdoor</option><option value="greenhouse">Greenhouse</option></select></label>
+      <label class="f">Start date<input type="date" id="np-start" value="${todayISO()}"></label>
+    </div>
+    <div class="row" style="margin-top:14px"><label class="switch"><input type="checkbox" id="np-lib" checked><span></span></label>
+      <div><div>Include known strain library</div><div class="tiny muted">Shows library strains in this project's network web. Phase 1 ships a starter sample; the full researched library arrives in Phase 2.</div></div></div>
+    <div class="modal-actions"><button class="btn ghost" data-close>Cancel</button><button class="btn primary" id="np-go" disabled>Create</button></div>`);
+  $$(".choice", m).forEach(c => c.onclick = () => { $$(".choice",m).forEach(x=>x.classList.remove("on")); c.classList.add("on"); st.mode = c.dataset.mode; $("#np-go",m).disabled = false; });
+  $("#np-go",m).onclick = () => {
+    const p = {id:uid("pr"), name: $("#np-name",m).value.trim() || (st.mode==="breed"?"Breeding Project":"Grow Project"),
+      mode: st.mode, env: $("#np-env",m).value, includeLibrary: $("#np-lib",m).checked,
+      started: new Date($("#np-start",m).value || todayISO()).toISOString(), stage: st.mode==="grow"?"seedling":"planning",
+      stageDates:{}, entries:[], timers:[], crosses:[], plants:[], linkedId:null, created: Date.now(), updated: Date.now()};
+    if(p.mode==="grow"){
+      p.stageDates.seedling = p.started;
+      p.timers.push({id:uid("tm"), label:"Watered", kind:"since", action:"watered", date:p.started, every:2});
+      p.timers.push({id:uid("tm"), label:"Fed", kind:"since", action:"fed", date:p.started, every:7});
+    }
+    S.projects.push(p); save(); closeModal(); sfx.ok(); toast("Project created");
+    go({view:"project", id:p.id, tab: p.mode==="grow"?"hub":"network"});
+  };
+}
+
+/* ============================ HUB (ring hub) ============================ */
+function timerState(t){
+  const now = new Date();
+  if(t.kind === "since"){
+    const d = Math.max(0, daysBetween(t.date, now));
+    const frac = t.every ? d / t.every : Math.min(1, d/14);
+    return {value:d, unit:"days since", frac, over: t.every && d >= t.every, text: t.every?`target every ${t.every}d`:"" };
+  } else {
+    const d = daysBetween(now, t.date);
+    const total = Math.max(1, daysBetween(t.created || t.date, t.date));
+    const frac = 1 - clamp(d/total, 0, 1);
+    return {value: d, unit: d>=0?"days until":"days overdue", frac, over: d < 0, text: fmtDate(t.date)};
+  }
+}
+function renderHub(body, p){
+  const timers = p.timers || [];
+  const wrap = el(`<div class="hub">
+    <div class="glass bracket hub-ring" id="ring"></div>
+    <div class="grid" style="align-content:start">
+      <div class="glass card"><div class="spread"><div class="h-label">Stage</div><span class="tiny mono muted">tap to advance</span></div>
+        <div class="stage-track" style="margin-top:10px">${(p.mode==="breed"?["planning","pollinating","seeding","harvested","stored"]:STAGES).map(s=>`<button data-s="${s}">${s}</button>`).join("")}</div></div>
+      <div class="glass card"><div class="spread"><div class="h-label">Timers</div><button class="btn sm primary" id="t-add">＋ Timer</button></div>
+        <div class="list" id="t-list" style="margin-top:10px"></div></div>
+      <div class="glass card"><div class="spread"><div class="h-label">Quick log</div><span class="tiny muted mono">resets matching timers</span></div>
+        <div class="chips" id="q-acts" style="margin-top:10px">${ACTIONS.map(a=>`<span class="chip" data-a="${a}">${a}</span>`).join("")}</div>
+        <div class="row" style="margin-top:10px"><button class="btn sm" id="q-log">Log selected now</button><button class="btn sm ghost" id="q-full">Full entry…</button></div></div>
+    </div></div>`);
+  body.appendChild(wrap);
+  // stage track
+  const stages = p.mode==="breed"?["planning","pollinating","seeding","harvested","stored"]:STAGES;
+  const si = stages.indexOf(p.stage);
+  $$(".stage-track button", wrap).forEach((b,i) => { if(i<si) b.classList.add("done"); if(i===si) b.classList.add("on");
+    b.onclick = () => { p.stage = b.dataset.s; p.stageDates = p.stageDates||{}; p.stageDates[p.stage] = p.stageDates[p.stage] || new Date().toISOString(); p.updated=Date.now(); save(); sfx.ok(); render(); }; });
+  // timers list
+  const tl = $("#t-list", wrap);
+  if(!timers.length) tl.appendChild(el(`<div class="muted small">No timers. Add "days since" counters (watered, fed…) or "days until" countdowns (flip, harvest…).</div>`));
+  timers.forEach(t => {
+    const s = timerState(t);
+    const row = el(`<div class="timer"><div class="n ${s.over?"":"accent"}" style="${s.over?"color:var(--warn)":""}">${Math.abs(s.value)}</div>
+      <div style="flex:1;min-width:0"><div class="t" style="font-weight:600">${esc(t.label)}</div><div class="tiny muted mono">${s.unit.toUpperCase()} ${s.text?"· "+esc(s.text):""}</div></div>
+      ${t.kind==="since"?`<button class="btn sm" data-done>✓ Done</button>`:`<button class="btn sm" data-ics title="Add to calendar">📅</button>`}
+      <button class="btn sm ghost" data-edit>✎</button></div>`);
+    const d = $("[data-done]",row); if(d) d.onclick = () => { logActions(p,[t.action||t.label.toLowerCase()], "", t); };
+    const ic = $("[data-ics]",row); if(ic) ic.onclick = () => exportICS(p,t);
+    $("[data-edit]",row).onclick = () => openTimer(p,t);
+    tl.appendChild(row);
+  });
+  $("#t-add",wrap).onclick = () => openTimer(p,null);
+  // quick log
+  const sel = new Set();
+  $$("#q-acts .chip",wrap).forEach(c => c.onclick = () => { c.classList.toggle("on"); sfx.toggle(c.classList.contains("on")); c.classList.contains("on")?sel.add(c.dataset.a):sel.delete(c.dataset.a); });
+  $("#q-log",wrap).onclick = () => { if(!sel.size) return toast("Pick at least one action"); logActions(p,[...sel],""); };
+  $("#q-full",wrap).onclick = () => openEntry(p,null);
+  drawRing($("#ring",wrap), p);
+}
+function logActions(p, actions, note, timer){
+  const e = {id:uid("en"), date:new Date().toISOString(), stage:p.stage, actions, note: note||"", plant:null, created:Date.now()};
+  p.entries = p.entries||[]; p.entries.push(e);
+  (p.timers||[]).forEach(t => { if(t.kind==="since" && (t===timer || actions.includes(t.action))) t.date = new Date().toISOString(); });
+  p.updated = Date.now(); save(); sfx.ok(); toast("Logged: " + actions.join(", ")); render();
+}
+function drawRing(host, p){
+  const timers = (p.timers||[]).slice(0,6);
+  const W = 520, C = W/2;
+  const stages = p.mode==="breed"?["planning","pollinating","seeding","harvested","stored"]:STAGES;
+  const si = Math.max(0, stages.indexOf(p.stage));
+  const day = Math.max(0, daysBetween(p.started, new Date()));
+  const stageDay = p.stageDates && p.stageDates[p.stage] ? Math.max(0,daysBetween(p.stageDates[p.stage], new Date())) : null;
+  let svg = `<svg viewBox="0 0 ${W} ${W}" xmlns="http://www.w3.org/2000/svg">
+    <defs><filter id="glow"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>`;
+  // outer dial ticks
+  for(let i=0;i<120;i++){ const a = i/120*Math.PI*2 - Math.PI/2, r1 = 248, r2 = i%10===0?236:242;
+    svg += `<line x1="${C+r1*Math.cos(a)}" y1="${C+r1*Math.sin(a)}" x2="${C+r2*Math.cos(a)}" y2="${C+r2*Math.sin(a)}" stroke="var(--accent)" stroke-opacity="${i%10===0?.6:.2}" stroke-width="1.2"/>`; }
+  // stage arcs
+  const n = stages.length, gap = .03;
+  stages.forEach((s,i) => { const a0 = i/n*Math.PI*2 - Math.PI/2 + gap, a1 = (i+1)/n*Math.PI*2 - Math.PI/2 - gap, r = 226;
+    const on = i<=si; svg += arc(C,C,r,a0,a1,on?"var(--accent)":"rgba(255,255,255,.12)", on?5:3, on && i===si);
+    const am = (a0+a1)/2, tr = 211, bottom = Math.sin(am) > 0.2;
+    const pa0 = bottom ? a1 : a0, pa1 = bottom ? a0 : a1;
+    svg += `<path id="sp${i}" d="M${C+tr*Math.cos(pa0)} ${C+tr*Math.sin(pa0)} A${tr} ${tr} 0 0 ${bottom?0:1} ${C+tr*Math.cos(pa1)} ${C+tr*Math.sin(pa1)}" fill="none"/>`;
+    svg += `<text fill="${i===si?"var(--accent2)":"var(--dim)"}" font-size="10" font-family="var(--mono)" letter-spacing="1.5" dominant-baseline="middle"><textPath href="#sp${i}" startOffset="50%" text-anchor="middle">${s.toUpperCase()}</textPath></text>`; });
+  // timer rings
+  timers.forEach((t,i) => { const r = 176 - i*22, s = timerState(t), f = clamp(s.frac,0,1);
+    svg += `<circle cx="${C}" cy="${C}" r="${r}" fill="none" stroke="rgba(255,255,255,.06)" stroke-width="9"/>`;
+    if(f>0) svg += arc(C,C,r,-Math.PI/2,-Math.PI/2+Math.max(.02,f)*Math.PI*2*0.999, s.over?"var(--warn)":"var(--accent)",9,true,true);
+    svg += `<text x="${C-8}" y="${C-r}" text-anchor="end" fill="var(--dim)" font-size="9" font-family="var(--mono)" dominant-baseline="middle" letter-spacing="1">${esc(t.label.toUpperCase())} · ${Math.abs(s.value)}D</text>`; });
+  // center
+  svg += `<circle cx="${C}" cy="${C}" r="${Math.max(48, 176-timers.length*22-14)}" fill="rgba(0,0,0,.35)" stroke="var(--accent)" stroke-opacity=".3"/>
+    <text x="${C}" y="${C-18}" text-anchor="middle" fill="var(--dim)" font-size="10" font-family="var(--mono)" letter-spacing="3">DAY</text>
+    <text x="${C}" y="${C+16}" text-anchor="middle" fill="var(--accent)" font-size="44" font-family="var(--mono)" filter="url(#glow)">${day}</text>
+    <text x="${C}" y="${C+40}" text-anchor="middle" fill="var(--dim)" font-size="9.5" font-family="var(--mono)" letter-spacing="2">${(p.stage||"").toUpperCase()}${stageDay!=null?" · D"+stageDay:""}</text></svg>`;
+  host.innerHTML = svg;
+}
+function arc(cx,cy,r,a0,a1,color,w,glow,round){
+  const x0=cx+r*Math.cos(a0), y0=cy+r*Math.sin(a0), x1=cx+r*Math.cos(a1), y1=cy+r*Math.sin(a1), large = (a1-a0)%(Math.PI*2) > Math.PI ? 1:0;
+  return `<path d="M${x0} ${y0} A${r} ${r} 0 ${large} 1 ${x1} ${y1}" fill="none" stroke="${color}" stroke-width="${w}" ${round?'stroke-linecap="round"':""} ${glow?'filter="url(#glow)"':""}/>`;
+}
+function openTimer(p, t){
+  const isNew = !t; t = t || {id:uid("tm"), label:"", kind:"since", action:"", date:new Date().toISOString(), every:null, created:new Date().toISOString()};
+  const m = modal(`<h2>${isNew?"New":"Edit"} timer</h2>
+    <div class="form-grid" style="margin-top:12px">
+      <label class="f">Label<input type="text" id="t-label" value="${esc(t.label)}" placeholder="Watered / Flip to flower / Harvest"></label>
+      <label class="f">Type<select id="t-kind"><option value="since" ${t.kind==="since"?"selected":""}>Days since (count up)</option><option value="until" ${t.kind==="until"?"selected":""}>Days until (countdown)</option></select></label>
+      <label class="f">${t.kind==="since"?"Last done":"Target date"}<input type="date" id="t-date" value="${(t.date||"").slice(0,10)}"></label>
+      <label class="f">Target every (days)<input type="number" id="t-every" min="0" value="${t.every??""}" placeholder="optional"></label>
+      <label class="f">Linked action<select id="t-act"><option value="">— none —</option>${ACTIONS.map(a=>`<option ${t.action===a?"selected":""}>${a}</option>`).join("")}</select></label>
+    </div>
+    <div class="tiny muted" style="margin-top:8px">"Days since" timers reset when you log their linked action. "Days until" timers can be added to your phone/PC calendar (📅).</div>
+    <div class="modal-actions">${isNew?"":`<button class="btn danger" id="t-del">Delete</button>`}<button class="btn ghost" data-close>Cancel</button><button class="btn primary" id="t-save">Save</button></div>`);
+  $("#t-save",m).onclick = () => {
+    t.label = $("#t-label",m).value.trim() || "Timer"; t.kind = $("#t-kind",m).value; t.every = num($("#t-every",m).value);
+    t.action = $("#t-act",m).value; const d = $("#t-date",m).value; t.date = d ? new Date(d+"T12:00:00").toISOString() : new Date().toISOString();
+    if(isNew){ t.created = new Date().toISOString(); p.timers.push(t); }
+    p.updated = Date.now(); save(); closeModal(); sfx.ok(); render(); };
+  const del = $("#t-del",m); if(del) del.onclick = () => { p.timers = p.timers.filter(x=>x!==t); save(); closeModal(); sfx.close(); render(); };
+}
+
+/* ============================ DIARY ============================ */
+const ENTRY_FIELDS = [
+  ["height","Height",()=>uLen(),"len"],["ph","pH","","n"],["ec","EC","mS/cm","n"],["temp","Temp",()=>uTemp(),"temp"],
+  ["rh","Humidity","%","n"],["light","Light hours","h","n"],["water","Water","L","n"]
+];
+function renderDiary(body, p){
+  const entries = (p.entries||[]).slice().sort((a,b)=> (new Date(b.date)-new Date(a.date)) || ((b.created||0)-(a.created||0)));
+  const plants = p.plants||[];
+  const w = el(`<div>
+    <div class="spread" style="margin-bottom:10px"><div class="row">
+      <select id="d-plant" style="width:auto"><option value="">All (batch + plants)</option><option value="__batch">Batch only</option>${plants.map(pl=>`<option value="${pl.id}">${esc(pl.name)}</option>`).join("")}</select>
+      <button class="btn sm" id="d-plants">🪴 Plants (${plants.length})</button></div>
+      <button class="btn primary" id="d-add">＋ Entry</button></div>
+    <div class="glass card" style="margin-bottom:12px" id="d-chart"></div>
+    <div class="list" id="d-list"></div></div>`);
+  body.appendChild(w);
+  const draw = () => {
+    const f = $("#d-plant",w).value;
+    const list = $("#d-list",w); list.innerHTML = "";
+    const shown = entries.filter(e => !f || (f==="__batch" ? !e.plant : e.plant===f));
+    if(!shown.length) list.appendChild(el(`<div class="glass card empty">No entries yet. Log height, pH, EC, climate, actions and notes — each entry is compared with the one before it.</div>`));
+    shown.forEach((e,i) => {
+      const prev = shown.slice(i+1).find(x => (x.plant||null)===(e.plant||null));
+      const metrics = ENTRY_FIELDS.filter(([k])=>e[k]!=null).map(([k,l,u,t]) => {
+        const val = t==="len"?cmTo(e[k]):t==="temp"?cTo(e[k]):e[k];
+        let d = ""; if(prev && prev[k]!=null){ const pv = t==="len"?cmTo(prev[k]):t==="temp"?cTo(prev[k]):prev[k]; const diff = +(val-pv).toFixed(2);
+          if(diff) d = ` <span class="delta ${diff>0?"up":"down"} tiny mono">${diff>0?"▲":"▼"}${Math.abs(diff)}</span>`; }
+        return `<span class="tag">${l}: <b style="color:var(--text)">${val}</b>${typeof u==="function"?u():u}${d}</span>`; }).join(" ");
+      const pl = plants.find(x=>x.id===e.plant);
+      const row = el(`<div class="li glass" style="align-items:flex-start;flex-direction:column;gap:6px">
+        <div class="spread" style="width:100%"><div class="row"><b>${fmtDate(e.date)}</b><span class="tag a">${esc(e.stage||"")}</span>${pl?`<span class="tag">🪴 ${esc(pl.name)}</span>`:""}
+        ${prev?`<span class="tiny muted mono">+${daysBetween(prev.date,e.date)}d since last</span>`:""}</div><button class="btn sm ghost">✎</button></div>
+        ${(e.actions||[]).length?`<div class="chips">${e.actions.map(a=>`<span class="chip on" style="cursor:default">${esc(a)}</span>`).join("")}</div>`:""}
+        ${metrics?`<div class="row">${metrics}</div>`:""}
+        ${e.note?`<div class="small" style="white-space:pre-wrap">${esc(e.note)}</div>`:""}</div>`);
+      $("button",row).onclick = () => openEntry(p,e);
+      list.appendChild(row);
+    });
+    drawSpark($("#d-chart",w), shown.slice().reverse());
+  };
+  $("#d-plant",w).onchange = draw;
+  $("#d-add",w).onclick = () => openEntry(p,null);
+  $("#d-plants",w).onclick = () => openPlants(p);
+  draw();
+}
+function drawSpark(host, entries){
+  const keys = [["height","Height",uLen()],["ph","pH",""],["ec","EC",""],["temp","Temp",uTemp()],["rh","RH","%"]];
+  const have = keys.filter(([k]) => entries.filter(e=>e[k]!=null).length >= 2);
+  if(!have.length){ host.innerHTML = `<div class="h-label">Trends</div><div class="small muted" style="margin-top:6px">Log at least two entries with numbers to see trend lines here.</div>`; return; }
+  host.innerHTML = `<div class="h-label">Trends</div><div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(200px,1fr));margin-top:8px">${have.map(([k,l,u]) => {
+    const pts = entries.filter(e=>e[k]!=null).map(e=>({t:new Date(e.date).getTime(), v: k==="height"?cmTo(e[k]):k==="temp"?cTo(e[k]):e[k]}));
+    pts.forEach((p,i)=>p.i=i); const vs = pts.map(p=>p.v), lo = Math.min(...vs), hi = Math.max(...vs);
+    const X = i => 4 + i/Math.max(1,pts.length-1)*192, Y = v => 50 - (hi===lo?.5:(v-lo)/(hi-lo))*42;
+    const d = pts.map((p,i)=>(i?"L":"M")+X(p.i).toFixed(1)+" "+Y(p.v).toFixed(1)).join(" ");
+    return `<div><div class="spread tiny mono muted"><span>${l.toUpperCase()}</span><span class="accent">${vs[vs.length-1]}${u}</span></div>
+      <svg viewBox="0 0 200 56" style="width:100%;height:56px"><path d="${d}" fill="none" stroke="var(--accent)" stroke-width="1.8" style="filter:drop-shadow(0 0 4px var(--accent))"/>
+      ${pts.map(p=>`<circle cx="${X(p.i)}" cy="${Y(p.v)}" r="2.2" fill="var(--accent2)"/>`).join("")}</svg></div>`; }).join("")}</div>`;
+}
+function openEntry(p, e, prefill){
+  const isNew = !e; e = e || Object.assign({id:uid("en"), date:new Date().toISOString(), stage:p.stage, actions:[], note:"", plant:null, created:Date.now()}, prefill||{});
+  const plants = p.plants||[];
+  const m = modal(`<h2>${isNew?"New":"Edit"} ${p.mode==="breed"?"log":"diary"} entry</h2>
+    <div class="form-grid" style="margin-top:12px">
+      <label class="f">Date &amp; time<input type="datetime-local" id="e-date" value="${new Date(new Date(e.date).getTime()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,16)}"></label>
+      <label class="f">Stage<select id="e-stage">${(p.mode==="breed"?["planning","pollinating","seeding","harvested","stored"]:STAGES).map(s=>`<option ${s===e.stage?"selected":""}>${s}</option>`).join("")}</select></label>
+      <label class="f">Plant<select id="e-plant"><option value="">Whole batch</option>${plants.map(pl=>`<option value="${pl.id}" ${pl.id===e.plant?"selected":""}>${esc(pl.name)}</option>`).join("")}</select></label>
+      ${ENTRY_FIELDS.map(([k,l,u,t]) => { const val = e[k]==null?"":(t==="len"?cmTo(e[k]):t==="temp"?cTo(e[k]):e[k]);
+        return `<label class="f">${l} ${(typeof u==="function"?u():u)?"("+(typeof u==="function"?u():u)+")":""}<input type="number" step="any" data-k="${k}" data-t="${t}" value="${val}"></label>`; }).join("")}
+    </div>
+    <div class="h-label" style="margin:14px 0 6px">Actions</div>
+    <div class="chips" id="e-acts">${ACTIONS.map(a=>`<span class="chip ${e.actions.includes(a)?"on":""}" data-a="${a}">${a}</span>`).join("")}</div>
+    <label class="f" style="margin-top:12px">Notes<textarea id="e-note" placeholder="Observations, training, problems, smells…">${esc(e.note)}</textarea></label>
+    <div class="modal-actions">${isNew?"":`<button class="btn danger" id="e-del">Delete</button>`}<button class="btn ghost" data-close>Cancel</button><button class="btn primary" id="e-save">Save</button></div>`);
+  $$("#e-acts .chip",m).forEach(c => c.onclick = () => { c.classList.toggle("on"); sfx.toggle(c.classList.contains("on")); });
+  $("#e-save",m).onclick = () => {
+    e.date = new Date($("#e-date",m).value).toISOString(); e.stage = $("#e-stage",m).value; e.plant = $("#e-plant",m).value || null;
+    $$("[data-k]",m).forEach(i => { const v = num(i.value); e[i.dataset.k] = v==null?null:(i.dataset.t==="len"?toCm(v):i.dataset.t==="temp"?toC(v):v); });
+    e.actions = $$("#e-acts .chip.on",m).map(c=>c.dataset.a); e.note = $("#e-note",m).value;
+    if(isNew){ p.entries.push(e); (p.timers||[]).forEach(t => { if(t.kind==="since" && e.actions.includes(t.action) && new Date(e.date) > new Date(t.date)) t.date = e.date; }); }
+    p.updated = Date.now(); save(); closeModal(); sfx.ok(); render(); };
+  const del = $("#e-del",m); if(del) del.onclick = () => { p.entries = p.entries.filter(x=>x!==e); save(); closeModal(); sfx.close(); render(); };
+}
+function openPlants(p){
+  p.plants = p.plants||[];
+  const m = modal(`<h2>Plants</h2><div class="small muted">Track the batch as one, or split it into individual plants (pheno hunts). Entries can target the batch or one plant.</div>
+    <div class="list" id="pl-list" style="margin:12px 0"></div>
+    <div class="row"><input type="text" id="pl-name" placeholder="Plant name, e.g. #1 or Pheno A" style="flex:1"><select id="pl-strain" style="flex:1"><option value="">Strain (optional)</option>${S.strains.map(s=>`<option value="${s.id}">${esc(sName(s))}</option>`).join("")}</select><button class="btn" id="pl-add">Add</button></div>
+    <div class="row" style="margin-top:8px"><button class="btn sm" id="pl-split">Quick split: add #1–#N</button><input type="number" id="pl-n" value="6" min="1" max="200" style="width:80px"></div>
+    <div class="modal-actions"><button class="btn primary" data-close>Done</button></div>`, render);
+  const draw = () => { const l = $("#pl-list",m); l.innerHTML = p.plants.length?"":`<div class="muted small">No individual plants — tracking as one batch.</div>`;
+    p.plants.forEach(pl => { const r = el(`<div class="li"><span class="dot" style="color:var(--accent);background:var(--accent)"></span><div class="grow"><div class="t">${esc(pl.name)}</div><div class="tiny muted">${esc(pl.strainId&&strainById(pl.strainId)?sName(strainById(pl.strainId)):"")}</div></div><button class="btn sm danger">✕</button></div>`);
+      $("button",r).onclick = () => { p.plants = p.plants.filter(x=>x!==pl); save(); draw(); }; l.appendChild(r); }); };
+  $("#pl-add",m).onclick = () => { const n = $("#pl-name",m).value.trim(); if(!n) return; p.plants.push({id:uid("pl"), name:n, strainId:$("#pl-strain",m).value||null}); $("#pl-name",m).value=""; save(); draw(); };
+  $("#pl-split",m).onclick = () => { const n = clamp(+$("#pl-n",m).value||0,1,200); const st = $("#pl-strain",m).value||null; const base = p.plants.length;
+    for(let i=1;i<=n;i++) p.plants.push({id:uid("pl"), name:"#"+(base+i), strainId:st}); save(); draw(); sfx.ok(); };
+  draw();
+}
+
+/* ============================ CROSSES (breeding) ============================ */
+const GENS = ["F1","F2","F3","F4","F5","F6+","BX1","BX2","BX3","S1","S2","IBL","polyhybrid","unknown"];
+function renderCrosses(body, p){
+  const w = el(`<div><div class="spread" style="margin-bottom:10px"><div class="small muted">Record each pollination. Save the result as a new strain and it joins the network web with its parents.</div>
+    <button class="btn primary" id="c-add">＋ Cross</button></div><div class="list" id="c-list"></div>
+    <div class="glass card small muted" style="margin-top:12px">🧪 <b class="accent">Coming in Phase 3:</b> Potential Crossing screen — drag strains into (A) × (B) slots and get the top 6 predicted phenotypes, goals, Goal Match % and IBL profiles.</div></div>`);
+  body.appendChild(w);
+  const l = $("#c-list",w);
+  if(!(p.crosses||[]).length) l.appendChild(el(`<div class="glass card empty">No crosses yet.</div>`));
+  (p.crosses||[]).slice().reverse().forEach(c => {
+    const r = el(`<div class="li glass"><div class="grow"><div class="t">${esc(c.mother)} <span class="accent">×</span> ${esc(c.father)}</div>
+      <div class="tiny muted mono">${esc(c.generation)} · ${fmtDate(c.date)} · seeds ${c.seeds??"—"} · germinated ${c.germinated??"—"}${c.seeds&&c.germinated!=null?` (${Math.round(c.germinated/c.seeds*100)}%)`:""}</div>
+      ${c.note?`<div class="small" style="margin-top:4px">${esc(c.note)}</div>`:""}</div>
+      ${c.offspringId&&strainById(c.offspringId)?`<span class="tag a">⇢ ${esc(sName(strainById(c.offspringId)))}</span>`:`<button class="btn sm" data-off>Save as strain</button>`}
+      <button class="btn sm ghost" data-e>✎</button></div>`);
+    $("[data-e]",r).onclick = () => openCross(p,c);
+    const o = $("[data-off]",r); if(o) o.onclick = () => { const s = blankStrain(); s.identity.name = c.name || `${c.mother} x ${c.father} ${c.generation}`; s.identity.generation = c.generation;
+      s.lineage.status="known"; s.lineage.mother.name=c.mother; s.lineage.father.name=c.father; s.lineage.confidence="high"; s.user_fields.tags=["my-cross"];
+      const ma = findStrainByName(c.mother), fa = findStrainByName(c.father);
+      if(ma && fa){ ["indica","sativa","ruderalis"].forEach(k => { const a=get(ma,"street_profile.species_mix."+k), b=get(fa,"street_profile.species_mix."+k); if(a!=null&&b!=null) s.street_profile.species_mix[k]=Math.round((a+b)/2); }); }
+      s.projectId = p.id; S.strains.push(s); c.offspringId = s.id; save(); sfx.ok(); toast("Saved to catalog"); openStrain(s); };
+    l.appendChild(r);
+  });
+  $("#c-add",w).onclick = () => openCross(p,null);
+}
+function openCross(p, c){
+  const isNew = !c; c = c || {id:uid("cx"), mother:"", father:"", generation:"F1", date:new Date().toISOString(), seeds:null, germinated:null, note:"", name:""};
+  const opts = S.strains.slice().sort((a,b)=>sName(a).localeCompare(sName(b))).map(s=>`<option value="${esc(sName(s))}">`).join("");
+  const m = modal(`<h2>${isNew?"New":"Edit"} cross</h2><datalist id="snames">${opts}</datalist>
+    <div class="form-grid" style="margin-top:12px">
+      <label class="f">Mother (♀ seed parent)<input type="text" list="snames" id="c-m" value="${esc(c.mother)}"></label>
+      <label class="f">Father (♂ pollen donor)<input type="text" list="snames" id="c-f" value="${esc(c.father)}"></label>
+      <label class="f">Generation<select id="c-g">${GENS.map(g=>`<option ${g===c.generation?"selected":""}>${g}</option>`).join("")}</select></label>
+      <label class="f">Date<input type="date" id="c-d" value="${c.date.slice(0,10)}"></label>
+      <label class="f">Seeds collected<input type="number" id="c-s" value="${c.seeds??""}"></label>
+      <label class="f">Germinated<input type="number" id="c-gm" value="${c.germinated??""}"></label>
+      <label class="f">Offspring name (optional)<input type="text" id="c-n" value="${esc(c.name||"")}"></label>
+    </div><label class="f" style="margin-top:10px">Notes<textarea id="c-note">${esc(c.note)}</textarea></label>
+    <div class="modal-actions">${isNew?"":`<button class="btn danger" id="c-del">Delete</button>`}<button class="btn ghost" data-close>Cancel</button><button class="btn primary" id="c-save">Save</button></div>`);
+  $("#c-save",m).onclick = () => { c.mother=$("#c-m",m).value.trim(); c.father=$("#c-f",m).value.trim(); if(!c.mother||!c.father) return toast("Enter both parents");
+    c.generation=$("#c-g",m).value; c.date=new Date($("#c-d",m).value+"T12:00:00").toISOString(); c.seeds=num($("#c-s",m).value); c.germinated=num($("#c-gm",m).value); c.note=$("#c-note",m).value; c.name=$("#c-n",m).value.trim();
+    if(isNew) p.crosses.push(c); p.updated=Date.now(); save(); closeModal(); sfx.ok(); render(); };
+  const d = $("#c-del",m); if(d) d.onclick = () => { p.crosses = p.crosses.filter(x=>x!==c); save(); closeModal(); render(); };
+}
+
+/* ============================ STRAINS ============================ */
+function blankStrain(){
+  const tpl = JSON.parse(JSON.stringify(TEMPLATE)); stripGuides(tpl);
+  tpl.id = uid("st"); tpl.source = "user"; tpl.updated = Date.now(); return tpl;
+}
+function stripGuides(o){ if(o && typeof o==="object"){ for(const k of Object.keys(o)){ if(k.startsWith("_field_guide")) delete o[k]; else stripGuides(o[k]); } } return o; }
+function strainMeta(s){
+  const mix = get(s,"street_profile.species_mix")||{}; const thc = get(s,"chemotype.thc_pct")||{};
+  const parts = [];
+  const dom = dominance(s); if(dom) parts.push(dom);
+  if(get(s,"chemotype.type")) parts.push("Type "+get(s,"chemotype.type"));
+  if(thc.avg!=null||thc.min!=null) parts.push(`THC ${thc.min!=null&&thc.max!=null?thc.min+"–"+thc.max:(thc.avg??thc.min)}%`);
+  if(get(s,"growth.flowering_trigger")==="autoflower") parts.push("auto");
+  return parts.join(" · ");
+}
+function dominance(s){ const m = get(s,"street_profile.species_mix")||{}; const i=m.indica, sa=m.sativa, r=m.ruderalis;
+  if(i==null && sa==null && r==null) return null;
+  if((r||0) >= 50) return "ruderalis"; if((i||0) >= 60) return "indica-dom"; if((sa||0) >= 60) return "sativa-dom"; return "hybrid"; }
+function renderStrains(body, p){ strainCatalog(body, p); }
+function openCatalogModal(){ const m = modal(`<h2>Strain catalog</h2><div id="cat-host" style="margin-top:10px"></div><div class="modal-actions"><button class="btn primary" data-close>Close</button></div>`, render); strainCatalog($("#cat-host",m), null, true); }
+function strainCatalog(host, p, inModal){
+  const st = {q:"", src:"all", selecting:false, sel:new Set()};
+  const w = el(`<div>
+    <div class="spread" style="margin-bottom:10px">
+      <div class="row" style="flex:1"><input type="search" id="sc-q" placeholder="Search name, breeder, tag…" style="max-width:280px">
+        <div class="chips"><span class="chip on" data-src="all">ALL</span><span class="chip" data-src="user">MINE</span><span class="chip" data-src="library">LIBRARY</span><span class="chip" data-src="pc">POTENTIAL ×</span></div></div>
+      <div class="row"><button class="btn sm" id="sc-sel">☑ Select</button><button class="btn sm" id="sc-imp">⇪ Import .json</button><button class="btn sm primary" id="sc-add">＋ Add strain</button></div>
+    </div>
+    <div class="glass card row" id="sc-bulk" style="display:none;margin-bottom:10px;padding:10px">
+      <b class="accent mono small" id="sc-count">0 SELECTED</b>
+      <button class="btn sm" data-b="all">Select all shown</button><button class="btn sm" data-b="tag">＋ Tag</button><button class="btn sm" data-b="untag">− Tag</button>
+      <button class="btn sm" data-b="pc">Set potential ×</button><button class="btn sm" data-b="unpc">Clear potential ×</button>
+      <button class="btn sm" data-b="field">Set field…</button><button class="btn sm" data-b="export">Export</button><button class="btn sm danger" data-b="del">Delete</button>
+    </div>
+    <div class="list" id="sc-list"></div></div>`);
+  host.appendChild(w);
+  const draw = () => {
+    const q = st.q.toLowerCase();
+    const shown = S.strains.filter(s => (st.src==="all" || (st.src==="pc"? get(s,"user_fields.potential_crossing") : s.source===st.src)) &&
+      (!q || [sName(s), get(s,"identity.breeder"), ...(get(s,"user_fields.tags")||[]), ...(get(s,"identity.aliases")||[])].join(" ").toLowerCase().includes(q)))
+      .sort((a,b)=>sName(a).localeCompare(sName(b)));
+    const l = $("#sc-list",w); l.innerHTML = "";
+    if(!shown.length) l.appendChild(el(`<div class="glass card empty">No strains match. Add one, or import a .json filled in by your AI.</div>`));
+    shown.forEach(s => {
+      const col = speciesColor(s);
+      const thcC = get(s,"chemotype.thc_pct.confidence");
+      const r = el(`<div class="li ${st.sel.has(s.id)?"sel":""}">${st.selecting?`<input type="checkbox" ${st.sel.has(s.id)?"checked":""}>`:""}
+        <span class="dot" style="color:${col};background:${col}"></span>
+        <div class="grow"><div class="t">${esc(sName(s))} ${get(s,"user_fields.potential_crossing")?'<span class="tag a">POTENTIAL ×</span>':""}</div>
+        <div class="tiny muted">${esc(get(s,"identity.breeder")||"")} ${strainMeta(s)?"· "+esc(strainMeta(s)):""}</div></div>
+        ${thcC&&thcC!=="unknown"?`<span class="conf ${thcC}">${thcC.toUpperCase()}</span>`:""}
+        <span class="tag">${s.source==="library"?"LIB":"MINE"}</span></div>`);
+      r.onclick = ev => { if(st.selecting){ st.sel.has(s.id)?st.sel.delete(s.id):st.sel.add(s.id); sfx.toggle(st.sel.has(s.id)); draw(); } else openStrain(s); };
+      l.appendChild(r);
+    });
+    $("#sc-count",w).textContent = st.sel.size + " SELECTED"; st.shown = shown;
+  };
+  $("#sc-q",w).oninput = e => { st.q = e.target.value; draw(); };
+  $$("[data-src]",w).forEach(c => c.onclick = () => { $$("[data-src]",w).forEach(x=>x.classList.remove("on")); c.classList.add("on"); st.src = c.dataset.src; draw(); });
+  $("#sc-sel",w).onclick = () => { st.selecting = !st.selecting; st.sel.clear(); $("#sc-bulk",w).style.display = st.selecting?"flex":"none"; draw(); };
+  $("#sc-add",w).onclick = () => { const s = blankStrain(); if(p) s.projectId = p.id; openStrain(s, true); };
+  $("#sc-imp",w).onclick = importFlow;
+  $$("[data-b]",w).forEach(b => b.onclick = () => {
+    const ids = [...st.sel], list = ids.map(strainById).filter(Boolean), act = b.dataset.b;
+    if(act==="all"){ st.shown.forEach(s=>st.sel.add(s.id)); return draw(); }
+    if(!list.length) return toast("Select strains first");
+    if(act==="tag"||act==="untag"){ const t = prompt(act==="tag"?"Tag to add:":"Tag to remove:"); if(!t) return;
+      list.forEach(s => { const tags = new Set(get(s,"user_fields.tags")||[]); act==="tag"?tags.add(t.trim()):tags.delete(t.trim()); set(s,"user_fields.tags",[...tags]); s.updated=Date.now(); }); }
+    if(act==="pc"||act==="unpc") list.forEach(s => { set(s,"user_fields.potential_crossing", act==="pc"); s.updated=Date.now(); });
+    if(act==="field") return openMassField(list, draw);
+    if(act==="export") return download(`blackboxgreens-strains-${todayISO()}.json`, JSON.stringify(exportStrainsFile(list),null,2));
+    if(act==="del"){ if(!confirm(`Delete ${list.length} strain(s)?`)) return; S.strains = S.strains.filter(s=>!st.sel.has(s.id)); st.sel.clear(); }
+    save(); sfx.ok(); toast(`Applied to ${list.length} strain(s)`); draw();
+  });
+  draw();
+}
+const MASS_FIELDS = [
+  ["chemotype.type","Chemotype type",["I","II","III","IV"]],
+  ["growth.flowering_trigger","Flowering trigger",["photoperiod","autoflower","fast_version"]],
+  ["identity.generation","Generation",["landrace","IBL","F1","F2","F3","F4","F5","F6+","BX1","BX2","BX3","S1","S2","polyhybrid","unknown"]],
+  ["identity.breeder","Breeder",null],["origin.geographic_region","Origin region",null],
+  ["resistance.mold_bud_rot_1to5","Mold resistance (1–5)",["1","2","3","4","5"]],
+  ["breeding_profile.stability_1to5","Stability (1–5)",["1","2","3","4","5"]],
+  ["user_fields.personal_notes","Personal notes",null]
+];
+function openMassField(list, after){
+  const m = modal(`<h2>Set a field on ${list.length} strains</h2>
+    <div class="form-grid" style="margin-top:12px"><label class="f">Field<select id="mf-f">${MASS_FIELDS.map(([k,l])=>`<option value="${k}">${l}</option>`).join("")}</select></label>
+    <label class="f">Value<span id="mf-vh"></span></label></div>
+    <div class="modal-actions"><button class="btn ghost" data-close>Cancel</button><button class="btn primary" id="mf-go">Apply to all</button></div>`, after);
+  const sync = () => { const f = MASS_FIELDS.find(x=>x[0]===$("#mf-f",m).value); $("#mf-vh",m).innerHTML = f[2]?`<select id="mf-v">${f[2].map(o=>`<option>${o}</option>`).join("")}</select>`:`<input type="text" id="mf-v">`; };
+  $("#mf-f",m).onchange = sync; sync();
+  $("#mf-go",m).onclick = () => { const k = $("#mf-f",m).value; let v = $("#mf-v",m).value; if(/_1to5$/.test(k)) v = +v;
+    list.forEach(s => { set(s,k,v); s.updated = Date.now(); }); save(); closeModal(); sfx.ok(); toast(`Updated ${list.length} strains`); after && after(); };
+}
+
+/* ---------- Strain editor ---------- */
+function rangeInputs(s, path, label, unit, conf=true){
+  const o = get(s,path)||{};
+  return `<div><div class="h-label" style="margin-bottom:5px">${label}${unit?" ("+unit+")":""}</div><div class="row" style="flex-wrap:nowrap">
+    <input type="number" step="any" placeholder="min" data-p="${path}.min" value="${o.min??""}">
+    <input type="number" step="any" placeholder="max" data-p="${path}.max" value="${o.max??""}">
+    ${"avg" in o || path.includes("_pct")?`<input type="number" step="any" placeholder="avg" data-p="${path}.avg" value="${o.avg??""}">`:""}
+    ${conf?`<select data-p="${path}.confidence" style="width:auto">${["unknown","low","medium","high","disputed"].map(c=>`<option ${o.confidence===c?"selected":""}>${c}</option>`).join("")}</select>`:""}</div></div>`;
+}
+function openStrain(s, isNew){
+  const sel = (path, opts) => `<select data-p="${path}"><option value="">—</option>${opts.map(o=>`<option ${String(get(s,path))===String(o)?"selected":""}>${o}</option>`).join("")}</select>`;
+  const txt = (path, ph="") => `<input type="text" data-p="${path}" value="${esc(get(s,path)??"")}" placeholder="${ph}">`;
+  const list = (path, ph="") => `<input type="text" data-l="${path}" value="${esc((get(s,path)||[]).join(", "))}" placeholder="${ph}">`;
+  const n15 = path => sel(path,[1,2,3,4,5]);
+  const mix = get(s,"street_profile.species_mix")||{};
+  const m = modal(`<div class="spread"><div><div class="h-label">${s.source==="library"?"Library strain":"Your strain"}</div><h2>${isNew?"Add strain":esc(sName(s))}</h2></div>
+      <div class="row"><button class="btn sm" id="s-json">{ } Raw JSON</button></div></div>
+    <div id="s-form" style="margin-top:12px">
+    <fieldset><legend>Identity</legend><div class="form-grid">
+      <label class="f">Name${txt("identity.name")}</label><label class="f">Breeder${txt("identity.breeder")}</label>
+      <label class="f">Cut / pheno${txt("identity.selection_or_cut","#33, Triangle…")}</label>
+      <label class="f">Generation${sel("identity.generation",["landrace","IBL","F1","F2","F3","F4","F5","F6+","BX1","BX2","BX3","S1","S2","polyhybrid","unknown"])}</label>
+      <label class="f">Aliases${list("identity.aliases","comma separated")}</label></div></fieldset>
+    <fieldset><legend>Lineage</legend><div class="form-grid">
+      <label class="f">Mother${txt("lineage.mother.name")}</label><label class="f">Father${txt("lineage.father.name")}</label>
+      <label class="f">Other parents${list("lineage.extra_parents","for 3-way crosses")}</label>
+      <label class="f">Status${sel("lineage.status",["known","disputed","secret","unknown","landrace"])}</label>
+      <label class="f">Confidence${sel("lineage.confidence",["unknown","low","medium","high","disputed"])}</label></div></fieldset>
+    <fieldset><legend>Chemotype (science)</legend><div class="form-grid" style="grid-template-columns:repeat(auto-fill,minmax(130px,1fr))">
+      <label class="f">Type${sel("chemotype.type",["I","II","III","IV"])}</label><label class="f">BT/BD${sel("chemotype.bt_bd_genotype",["BT/BT","BT/BD","BD/BD","B0/B0"])}</label></div>
+      <div class="grid" style="margin-top:10px">${rangeInputs(s,"chemotype.thc_pct","THC","%")}${rangeInputs(s,"chemotype.cbd_pct","CBD","%")}${rangeInputs(s,"chemotype.cbg_pct","CBG","%")}</div>
+      <div class="form-grid" style="margin-top:10px"><label class="f">Dominant terpenes<input type="text" id="s-terps" value="${esc((get(s,"terpenes.dominant")||[]).map(t=>t&&t.name).filter(Boolean).join(", "))}" placeholder="myrcene, limonene…"></label>
+      <label class="f">Aroma${list("terpenes.aroma","gas, citrus, earthy")}</label></div></fieldset>
+    <fieldset><legend>Street profile</legend>
+      <div class="form-grid" style="grid-template-columns:repeat(3,1fr)">
+        <label class="f">Indica %<input type="number" min="0" max="100" data-p="street_profile.species_mix.indica" value="${mix.indica??""}"></label>
+        <label class="f">Sativa %<input type="number" min="0" max="100" data-p="street_profile.species_mix.sativa" value="${mix.sativa??""}"></label>
+        <label class="f">Ruderalis %<input type="number" min="0" max="100" data-p="street_profile.species_mix.ruderalis" value="${mix.ruderalis??""}"></label></div>
+      <div class="tiny muted" style="margin-top:6px">A morphology/street label (shape, leaf, flowering time) — not chemistry. Should total 100.</div>
+      <label class="f" style="margin-top:8px">Reported effects${list("street_profile.reported_effects","relaxing, uplifting…")}</label></fieldset>
+    <fieldset><legend>Growth</legend><div class="form-grid">
+      <label class="f">Flowering trigger${sel("growth.flowering_trigger",["photoperiod","autoflower","fast_version"])}</label>
+      <label class="f">Auto genetics${sel("growth.autoflower_genetics",["auto/auto","carrier","photo/photo"])}</label>
+      <label class="f">Stretch${sel("growth.stretch",["low","medium","high"])}</label><label class="f">Difficulty 1–5${n15("growth.difficulty_1to5")}</label></div>
+      <div class="grid" style="margin-top:10px">${rangeInputs(s,"growth.flowering_weeks","Flowering","weeks")}${rangeInputs(s,"growth.height_indoor_cm","Height indoor","cm")}${rangeInputs(s,"growth.yield_indoor_g_per_m2","Yield indoor","g/m²")}${rangeInputs(s,"growth.yield_outdoor_g_per_plant","Yield outdoor","g/plant")}</div></fieldset>
+    <fieldset><legend>Resistance (1 = poor · 5 = excellent)</legend><div class="form-grid" style="grid-template-columns:repeat(auto-fill,minmax(120px,1fr))">
+      <label class="f">Mold / bud rot${n15("resistance.mold_bud_rot_1to5")}</label><label class="f">Powdery mildew${n15("resistance.powdery_mildew_1to5")}</label>
+      <label class="f">Pests${n15("resistance.pests_1to5")}</label><label class="f">Cold${n15("resistance.cold_1to5")}</label><label class="f">Heat${n15("resistance.heat_1to5")}</label>
+      <label class="f">Drought${n15("resistance.drought_1to5")}</label><label class="f">Herm risk${sel("resistance.hermaphrodite_risk",["low","medium","high"])}</label></div></fieldset>
+    <fieldset><legend>Origin &amp; breeding</legend><div class="form-grid">
+      <label class="f">Region${txt("origin.geographic_region","Hindu Kush, California…")}</label>
+      <label class="f">Lat<input type="number" step="any" data-p="origin.map_point.lat" value="${get(s,"origin.map_point.lat")??""}"></label>
+      <label class="f">Lon<input type="number" step="any" data-p="origin.map_point.lon" value="${get(s,"origin.map_point.lon")??""}"></label>
+      <label class="f">Stability 1–5${n15("breeding_profile.stability_1to5")}</label></div></fieldset>
+    <fieldset><legend>Your fields</legend><div class="form-grid">
+      <label class="f">Tags${list("user_fields.tags","keeper, outdoor…")}</label>
+      <label class="f" style="flex-direction:row;align-items:center;gap:10px;margin-top:16px"><label class="switch"><input type="checkbox" id="s-pc" ${get(s,"user_fields.potential_crossing")?"checked":""}><span></span></label>Potential crossing</label></div>
+      <label class="f" style="margin-top:8px">Notes<textarea data-p="user_fields.personal_notes">${esc(get(s,"user_fields.personal_notes")||"")}</textarea></label></fieldset>
+    ${(s._sources||[]).length?`<fieldset><legend>Sources</legend>${s._sources.map(x=>`<div class="small">${esc(x.id||"")} · ${x.url?`<a href="${esc(x.url)}" target="_blank" style="color:var(--accent2)">${esc(x.title||x.url)}</a>`:esc(x.title||"")} <span class="tag">${esc(x.type||"")}</span></div>`).join("")}</fieldset>`:""}
+    </div>
+    <div id="s-raw" style="display:none;margin-top:12px"><textarea id="s-rawt" style="min-height:420px;font-family:var(--mono);font-size:12px"></textarea></div>
+    <div class="modal-actions">${isNew?"":`<button class="btn danger" id="s-del">Delete</button>`}<button class="btn ghost" data-close>Cancel</button><button class="btn primary" id="s-save">Save</button></div>`);
+  let raw = false;
+  $("#s-json",m).onclick = () => { raw = !raw; if(raw){ collect(); $("#s-rawt",m).value = JSON.stringify(s,null,2); }
+    $("#s-form",m).style.display = raw?"none":""; $("#s-raw",m).style.display = raw?"":"none"; };
+  function collect(){
+    $$("[data-p]",m).forEach(i => { let v = i.value; if(i.type==="number") v = num(v); else if(v==="") v = null;
+      if(/_1to5$/.test(i.dataset.p) && v!=null) v = +v; set(s, i.dataset.p, v); });
+    $$("[data-l]",m).forEach(i => set(s, i.dataset.l, i.value.split(",").map(x=>x.trim()).filter(Boolean)));
+    const terps = $("#s-terps",m).value.split(",").map(x=>x.trim()).filter(Boolean);
+    const old = get(s,"terpenes.dominant")||[];
+    set(s,"terpenes.dominant", terps.map((n,i)=> Object.assign({name:n, rank:i+1, pct_min:null, pct_max:null, confidence:"unknown", sources:[]}, old.find(o=>o&&o.name===n)||{}, {rank:i+1})));
+    set(s,"user_fields.potential_crossing", $("#s-pc",m).checked);
+  }
+  $("#s-save",m).onclick = () => {
+    if(raw){ try{ const o = JSON.parse($("#s-rawt",m).value); Object.keys(s).forEach(k=>delete s[k]); Object.assign(s,o); }catch(e){ sfx.warn(); return toast("Invalid JSON: "+e.message); } }
+    else collect();
+    if(!get(s,"identity.name")) { sfx.warn(); return toast("Name is required"); }
+    s.updated = Date.now(); if(isNew) S.strains.push(s); save(); closeModal(); sfx.ok(); toast("Saved"); render(); };
+  const d = $("#s-del",m); if(d) d.onclick = () => { if(!confirm("Delete this strain?")) return; S.strains = S.strains.filter(x=>x!==s); save(); closeModal(); render(); };
+}
+
+/* ============================ NETWORK WEB ============================ */
+const COLORS = {indica:[150,105,255], sativa:[80,255,150], ruderalis:[255,180,70]};
+const CHEMO = {I:"#ff6b6b", II:"#ffd24a", III:"#4dc3ff", IV:"#c47bff"};
+function mixRGB(m){ const i=m.indica||0, s=m.sativa||0, r=m.ruderalis||0, t=i+s+r; if(!t) return null;
+  return [0,1,2].map(k => Math.round((COLORS.indica[k]*i + COLORS.sativa[k]*s + COLORS.ruderalis[k]*r)/t)); }
+function speciesColor(s){ const c = mixRGB(get(s,"street_profile.species_mix")||{}); return c?`rgb(${c})`:"#5c6b75"; }
+function heat(t){ // 0..1 cool->hot
+  const stops = [[60,140,255],[60,255,190],[255,230,80],[255,90,70]]; const x = clamp(t,0,1)*(stops.length-1), i = Math.min(stops.length-2, Math.floor(x)), f = x-i;
+  return `rgb(${stops[i].map((v,k)=>Math.round(v+(stops[i+1][k]-v)*f))})`; }
+function hashHue(str){ let h=0; for(const c of String(str)) h = (h*31 + c.charCodeAt(0))>>>0; return h%360; }
+const TRAITS = {
+  species:{label:"Species", color:s=>speciesColor(s), legend:()=>[["Indica","rgb(150,105,255)"],["Sativa","rgb(80,255,150)"],["Ruderalis","rgb(255,180,70)"],["Blends mix by %",null]]},
+  chemotype:{label:"Chemotype", color:s=>CHEMO[get(s,"chemotype.type")]||"#5c6b75", legend:()=>[["Type I · THC",CHEMO.I],["Type II · balanced",CHEMO.II],["Type III · CBD",CHEMO.III],["Type IV · CBG",CHEMO.IV],["Unknown","#5c6b75"]]},
+  thc:{label:"THC", color:s=>{ const t = get(s,"chemotype.thc_pct")||{}; const v = t.avg??(t.min!=null&&t.max!=null?(t.min+t.max)/2:null); return v==null?"#5c6b75":heat(v/30); }, legend:()=>[["0%",heat(0)],["10%",heat(.33)],["20%",heat(.66)],["30%+",heat(1)],["No data","#5c6b75"]]},
+  origin:{label:"Origin", color:s=>{ const r = get(s,"origin.geographic_region"); return r?`hsl(${hashHue(r.split(/[(,/]/)[0].trim())},85%,62%)`:"#5c6b75"; }, legend:()=>[["Hue = region",null],["Unknown","#5c6b75"]]},
+  flowering:{label:"Flowering", color:s=>({photoperiod:"#4dc3ff",autoflower:"#ffb347",fast_version:"#ff7ad9"}[get(s,"growth.flowering_trigger")]||"#5c6b75"), legend:()=>[["Photoperiod","#4dc3ff"],["Autoflower","#ffb347"],["Fast version","#ff7ad9"],["Unknown","#5c6b75"]]},
+  mold:{label:"Mold resist.", color:s=>{ const v = get(s,"resistance.mold_bud_rot_1to5"); return v==null?"#5c6b75":heat(1-(v-1)/4); }, legend:()=>[["5 · strong",heat(0)],["3",heat(.5)],["1 · weak",heat(1)],["No data","#5c6b75"]]},
+  generation:{label:"Generation", color:s=>{ const g = get(s,"identity.generation")||"unknown"; return g==="landrace"?"#c8a96a":g==="IBL"?"#5dffb0":g==="unknown"?"#5c6b75":`hsl(${hashHue(g)},80%,62%)`; }, legend:()=>[["Landrace","#c8a96a"],["IBL","#5dffb0"],["Others by hue",null]]}
+};
+let NET = null;
+function stopNet(){ if(NET){ cancelAnimationFrame(NET.raf); NET.ro && NET.ro.disconnect(); NET = null; } }
+function renderNetwork(body, p){
+  const f = Object.assign({trait:"species", size:"offspring", dom:{"indica-dom":1,"sativa-dom":1,hybrid:1,ruderalis:1,none:1}, chemo:{I:1,II:1,III:1,IV:1,none:1}, trig:{photoperiod:1,autoflower:1,fast_version:1,none:1}, thcMin:0, src:p.includeLibrary?"all":"user", pcOnly:false, ghosts:true, labels:true}, p.netFilters||{});
+  p.netFilters = f;
+  const w = el(`<div class="net-wrap">
+    <div class="glass net-side">
+      <div><div class="h-label">Color by</div><div class="chips" style="margin-top:6px" id="nf-trait">${Object.entries(TRAITS).map(([k,t])=>`<span class="chip ${f.trait===k?"on":""}" data-v="${k}">${t.label}</span>`).join("")}</div></div>
+      <div><div class="h-label">Size by</div><div class="chips" style="margin-top:6px" id="nf-size">${[["offspring","Offspring"],["stability","Stability"],["uniform","Uniform"]].map(([k,l])=>`<span class="chip ${f.size===k?"on":""}" data-v="${k}">${l}</span>`).join("")}</div></div>
+      <div><div class="h-label">Show</div><div class="chips" style="margin-top:6px" id="nf-src">${[["all","All"],["user","Mine"],["library","Library"]].map(([k,l])=>`<span class="chip ${f.src===k?"on":""}" data-v="${k}">${l}</span>`).join("")}</div></div>
+      <div><div class="h-label">Street type</div><div class="chips" style="margin-top:6px" id="nf-dom">${[["indica-dom","Indica"],["sativa-dom","Sativa"],["hybrid","Hybrid"],["ruderalis","Ruderalis"],["none","No data"]].map(([k,l])=>`<span class="chip ${f.dom[k]?"on":""}" data-v="${k}">${l}</span>`).join("")}</div></div>
+      <div><div class="h-label">Chemotype</div><div class="chips" style="margin-top:6px" id="nf-chemo">${["I","II","III","IV","none"].map(k=>`<span class="chip ${f.chemo[k]?"on":""}" data-v="${k}">${k==="none"?"Unknown":"Type "+k}</span>`).join("")}</div></div>
+      <div><div class="h-label">Flowering</div><div class="chips" style="margin-top:6px" id="nf-trig">${[["photoperiod","Photo"],["autoflower","Auto"],["fast_version","Fast"],["none","Unknown"]].map(([k,l])=>`<span class="chip ${f.trig[k]?"on":""}" data-v="${k}">${l}</span>`).join("")}</div></div>
+      <div><div class="spread"><div class="h-label">Min THC</div><span class="mono small accent" id="nf-thcv">${f.thcMin}%</span></div><input type="range" min="0" max="35" value="${f.thcMin}" id="nf-thc"><div class="tiny muted">Strains without THC data stay visible unless this is above 0.</div></div>
+      <div class="list">
+        <label class="row small"><label class="switch"><input type="checkbox" id="nf-pc" ${f.pcOnly?"checked":""}><span></span></label>Potential crossing only</label>
+        <label class="row small"><label class="switch"><input type="checkbox" id="nf-gh" ${f.ghosts?"checked":""}><span></span></label>Parents not in catalog</label>
+        <label class="row small"><label class="switch"><input type="checkbox" id="nf-lb" ${f.labels?"checked":""}><span></span></label>Labels</label>
+      </div>
+      <button class="btn sm" id="nf-reset">⟲ Re-settle web</button>
+    </div>
+    <div class="glass bracket net-stage"><canvas id="net"></canvas>
+      <input type="search" class="net-search" id="nf-q" placeholder="Find strain…">
+      <div class="glass net-legend" id="nf-legend"></div>
+      <div class="net-hud mono" id="nf-hud"></div>
+    </div></div>`);
+  body.appendChild(w);
+  const chipSet = (id, key, multi) => $$("#"+id+" .chip", w).forEach(c => c.onclick = () => {
+    if(multi){ f[key][c.dataset.v] = f[key][c.dataset.v]?0:1; c.classList.toggle("on"); sfx.toggle(!!f[key][c.dataset.v]); }
+    else { $$("#"+id+" .chip",w).forEach(x=>x.classList.remove("on")); c.classList.add("on"); f[key] = c.dataset.v; }
+    save(); rebuild(); });
+  chipSet("nf-trait","trait"); chipSet("nf-size","size"); chipSet("nf-src","src"); chipSet("nf-dom","dom",1); chipSet("nf-chemo","chemo",1); chipSet("nf-trig","trig",1);
+  $("#nf-thc",w).oninput = e => { f.thcMin = +e.target.value; $("#nf-thcv",w).textContent = f.thcMin+"%"; save(); rebuild(); };
+  $("#nf-pc",w).onchange = e => { f.pcOnly = e.target.checked; save(); rebuild(); };
+  $("#nf-gh",w).onchange = e => { f.ghosts = e.target.checked; save(); rebuild(); };
+  $("#nf-lb",w).onchange = e => { f.labels = e.target.checked; save(); };
+  $("#nf-reset",w).onclick = () => { NET && NET.nodes.forEach(n=>{n.fx=null;n.fy=null;}); reheat(1); };
+  $("#nf-q",w).onkeydown = e => { if(e.key!=="Enter") return; const n = norm(e.target.value); const hit = NET.nodes.find(x=>norm(x.name).includes(n)); if(hit){ select(hit); NET.cam.x = -hit.x*NET.cam.k; NET.cam.y = -hit.y*NET.cam.k; sfx.open(); } else { sfx.warn(); toast("Not found"); } };
+
+  const cv = $("#net",w), ctx = cv.getContext("2d");
+  NET = {nodes:[], links:[], cam:{x:0,y:0,k:1}, alpha:1, sel:null, hover:null, t:0, pos: p.netPos || {}};
+  const stage = $(".net-stage",w);
+  function resize(){ const r = stage.getBoundingClientRect(); cv.width = r.width*devicePixelRatio; cv.height = r.height*devicePixelRatio; cv.style.width=r.width+"px"; cv.style.height=r.height+"px"; }
+  NET.ro = new ResizeObserver(resize); NET.ro.observe(stage); resize();
+
+  function visible(s){
+    if(f.src!=="all" && s.source!==f.src) return false;
+    if(f.pcOnly && !get(s,"user_fields.potential_crossing")) return false;
+    if(!f.dom[dominance(s)||"none"]) return false;
+    if(!f.chemo[get(s,"chemotype.type")||"none"]) return false;
+    if(!f.trig[get(s,"growth.flowering_trigger")||"none"]) return false;
+    if(f.thcMin>0){ const t = get(s,"chemotype.thc_pct")||{}; const v = t.avg??t.max??t.min; if(v==null || v < f.thcMin) return false; }
+    return true;
+  }
+  function rebuild(){
+    const old = new Map(NET.nodes.map(n=>[n.key,n]));
+    const nodes = [], byKey = new Map();
+    const add = (key, name, s, ghost) => { if(byKey.has(key)) return byKey.get(key);
+      const o = old.get(key), sp = NET.pos[key];
+      const n = o || {key, name, x: sp?sp[0]:(Math.random()-.5)*400, y: sp?sp[1]:(Math.random()-.5)*400, vx:0, vy:0};
+      n.name = name; n.s = s; n.ghost = ghost; n.kids = 0; nodes.push(n); byKey.set(key,n); return n; };
+    S.strains.filter(visible).forEach(s => add(norm(sName(s)), sName(s), s, false));
+    const links = [];
+    S.strains.filter(visible).forEach(s => {
+      const child = byKey.get(norm(sName(s)));
+      const parents = [get(s,"lineage.mother.name"), get(s,"lineage.father.name"), ...(get(s,"lineage.extra_parents")||[])].filter(Boolean);
+      parents.forEach(pn => { const ps = findStrainByName(pn); let pnode = byKey.get(norm(ps?sName(ps):pn));
+        if(!pnode){ if(ps && visible(ps)) pnode = add(norm(sName(ps)), sName(ps), ps, false); else if(f.ghosts) pnode = add(norm(pn), pn, ps||null, true); }
+        if(pnode && pnode!==child){ links.push({a:pnode, b:child}); pnode.kids++; } });
+    });
+    nodes.forEach(n => { const st = n.s && get(n.s,"breeding_profile.stability_1to5");
+      n.r = f.size==="uniform"?7 : f.size==="stability"? (st?4+st*2.2:5) : 5 + Math.sqrt(n.kids)*3.4; if(n.ghost) n.r = Math.min(n.r,5); });
+    NET.nodes = nodes; NET.links = links; NET.byKey = byKey;
+    if(NET.sel && !byKey.has(NET.sel.key)) select(null); else if(NET.sel) select(byKey.get(NET.sel.key), true);
+    drawLegend(); reheat(.6);
+  }
+  function drawLegend(){ const t = TRAITS[f.trait]; $("#nf-legend",w).innerHTML = `<div class="h-label" style="margin-bottom:2px">${t.label}</div>` + t.legend().map(([l,c])=>`<div class="lg">${c?`<span class="dot" style="color:${c};background:${c}"></span>`:""}<span>${l}</span></div>`).join(""); }
+  function reheat(a){ NET.alpha = Math.max(NET.alpha, a); NET.settled = false; }
+
+  function lineageSets(n){
+    const up = new Set(), down = new Set();
+    const walkUp = x => NET.links.forEach(l => { if(l.b===x && !up.has(l.a)){ up.add(l.a); walkUp(l.a); } });
+    const walkDn = x => NET.links.forEach(l => { if(l.a===x && !down.has(l.b)){ down.add(l.b); walkDn(l.b); } });
+    walkUp(n); walkDn(n); return {up, down};
+  }
+  function select(n, quiet){
+    NET.sel = n; NET.sets = n ? lineageSets(n) : null;
+    const old = $(".net-info", w); old && old.remove();
+    if(!n) return; if(!quiet) sfx.open();
+    const s = n.s, par = s ? [get(s,"lineage.mother.name"), get(s,"lineage.father.name"), ...(get(s,"lineage.extra_parents")||[])].filter(Boolean) : [];
+    const thc = s && get(s,"chemotype.thc_pct"); const mix = s && get(s,"street_profile.species_mix");
+    const info = el(`<div class="glass bracket net-info">
+      <div class="spread"><div class="h-label">${n.ghost?(s?"Hidden by filters":"Not in catalog"):(s.source==="library"?"Library":"Yours")}</div><button class="icon-btn" style="width:28px;height:28px;font-size:13px" data-x>✕</button></div>
+      <h3 style="margin:4px 0 2px;font-size:18px">${esc(n.name)}</h3>
+      ${s?`<div class="tiny muted">${esc(get(s,"identity.breeder")||"")} ${get(s,"identity.generation")?"· "+esc(get(s,"identity.generation")):""}</div>`:""}
+      ${par.length?`<div class="small" style="margin-top:8px"><span class="muted">Parents:</span> ${par.map(esc).join(" × ")} ${s&&get(s,"lineage.status")&&get(s,"lineage.status")!=="known"?`<span class="conf ${get(s,"lineage.status")==="disputed"?"disputed":"low"}">${esc(get(s,"lineage.status")).toUpperCase()}</span>`:""}</div>`:""}
+      ${mix&&(mix.indica!=null||mix.sativa!=null)?`<div style="margin-top:10px">${["indica","sativa","ruderalis"].map(k=>`<div class="spread tiny mono"><span>${k.toUpperCase()}</span><span>${mix[k]??0}%</span></div><div class="bar" style="margin-bottom:5px"><i style="width:${mix[k]||0}%;background:rgb(${COLORS[k]})"></i></div>`).join("")}</div>`:""}
+      ${s?`<div class="row small" style="margin-top:8px">${get(s,"chemotype.type")?`<span class="tag a">Type ${get(s,"chemotype.type")}</span>`:""}
+        ${thc&&(thc.min!=null||thc.avg!=null)?`<span class="tag">THC ${thc.min??"?"}–${thc.max??"?"}% ${thc.avg!=null?"· avg "+thc.avg:""}</span><span class="conf ${thc.confidence}">${(thc.confidence||"").toUpperCase()}</span>`:""}
+        ${get(s,"growth.flowering_trigger")?`<span class="tag">${esc(get(s,"growth.flowering_trigger"))}</span>`:""}</div>`:""}
+      <div class="tiny mono muted" style="margin-top:10px"><span style="color:var(--accent2)">●</span> ${NET.sets.up.size} ancestors &nbsp; <span style="color:#ffb347">●</span> ${NET.sets.down.size} descendants</div>
+      <div class="row" style="margin-top:10px">${s?`<button class="btn sm" data-o>Open details</button>`:`<button class="btn sm" data-c>＋ Add to catalog</button>`}${n.fx!=null?`<button class="btn sm ghost" data-u>Unpin</button>`:""}</div></div>`);
+    $("[data-x]",info).onclick = () => select(null);
+    const o = $("[data-o]",info); if(o) o.onclick = () => openStrain(s);
+    const c = $("[data-c]",info); if(c) c.onclick = () => { const ns = blankStrain(); ns.identity.name = n.name; openStrain(ns,true); };
+    const u = $("[data-u]",info); if(u) u.onclick = () => { n.fx = n.fy = null; reheat(.3); select(n,true); };
+    stage.appendChild(info);
+  }
+
+  // physics
+  function step(){
+    const N = NET.nodes, a = NET.alpha;
+    for(let i=0;i<N.length;i++){ const n = N[i];
+      for(let j=i+1;j<N.length;j++){ const m = N[j]; let dx = n.x-m.x, dy = n.y-m.y, d2 = dx*dx+dy*dy+.01; if(d2>250000) continue;
+        const F = 1800/d2 * a; const d = Math.sqrt(d2); dx/=d; dy/=d; n.vx+=dx*F; n.vy+=dy*F; m.vx-=dx*F; m.vy-=dy*F; } }
+    for(const l of NET.links){ const dx = l.b.x-l.a.x, dy = l.b.y-l.a.y, d = Math.sqrt(dx*dx+dy*dy)||1, k = (d-70)*.02*a;
+      const fx = dx/d*k, fy = dy/d*k; l.a.vx+=fx; l.a.vy+=fy; l.b.vx-=fx; l.b.vy-=fy; }
+    for(const n of N){ n.vx -= n.x*.0025*a; n.vy -= n.y*.0025*a; n.vx*=.82; n.vy*=.82;
+      if(n.fx!=null){ n.x=n.fx; n.y=n.fy; n.vx=n.vy=0; } else { n.x+=n.vx; n.y+=n.vy; } }
+    NET.alpha *= .985; if(NET.alpha < .02 && !NET.settled){ NET.settled = true; NET.alpha = 0; sfx.settle(); savePos(); }
+  }
+  function savePos(){ const pos = {}; NET.nodes.forEach(n => pos[n.key] = [Math.round(n.x),Math.round(n.y)]); p.netPos = pos; save(); }
+  const W2S = (x,y) => [cv.width/2 + (x*NET.cam.k + NET.cam.x)*devicePixelRatio, cv.height/2 + (y*NET.cam.k + NET.cam.y)*devicePixelRatio];
+  const S2W = (sx,sy) => [((sx*devicePixelRatio - cv.width/2)/devicePixelRatio - NET.cam.x)/NET.cam.k, ((sy*devicePixelRatio - cv.height/2)/devicePixelRatio - NET.cam.y)/NET.cam.k];
+  function draw(){
+    NET.t += 1; ctx.clearRect(0,0,cv.width,cv.height);
+    const dpr = devicePixelRatio, k = NET.cam.k, rgb = accentRGB(), sel = NET.sel, sets = NET.sets, low = S.settings.lowPower;
+    const inLine = n => !sel || n===sel || sets.up.has(n) || sets.down.has(n);
+    // links
+    ctx.lineWidth = 1*dpr;
+    for(const l of NET.links){ const [x1,y1] = W2S(l.a.x,l.a.y), [x2,y2] = W2S(l.b.x,l.b.y);
+      const hot = sel && ((sets.up.has(l.a)||l.a===sel) && (sets.up.has(l.b)||l.b===sel) || (sets.down.has(l.b)||l.b===sel) && (sets.down.has(l.a)||l.a===sel));
+      ctx.strokeStyle = hot ? (sets.down.has(l.b)&&(l.a===sel||sets.down.has(l.a))?"rgba(255,179,71,.85)":`rgba(${rgb},.85)`) : `rgba(${rgb},${sel?.05:.18})`;
+      ctx.lineWidth = (hot?1.8:1)*dpr; ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.stroke();
+      if(hot && !low){ const t = ((NET.t*0.012) + (l.a.x*.001)) % 1; ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(x1+(x2-x1)*t, y1+(y2-y1)*t, 2.2*dpr, 0, 7); ctx.fill(); }
+    }
+    // nodes
+    const trait = TRAITS[f.trait];
+    for(const n of NET.nodes){ const [x,y] = W2S(n.x,n.y), r = n.r*Math.sqrt(k)*dpr; if(x<-50||y<-50||x>cv.width+50||y>cv.height+50) continue;
+      const c = n.s ? trait.color(n.s) : "#5c6b75"; const dim = !inLine(n);
+      ctx.globalAlpha = dim ? .12 : (n.ghost?.55:1);
+      if(!low && !dim){ ctx.shadowColor = c; ctx.shadowBlur = (n===sel?24:10)*dpr; }
+      ctx.fillStyle = n.ghost ? "rgba(0,0,0,.5)" : c; ctx.beginPath(); ctx.arc(x,y,r,0,7); ctx.fill();
+      ctx.shadowBlur = 0;
+      if(n.ghost){ ctx.strokeStyle = c; ctx.setLineDash([3*dpr,3*dpr]); ctx.lineWidth = 1.2*dpr; ctx.stroke(); ctx.setLineDash([]); }
+      if(n.s && n.s.source==="user"){ ctx.strokeStyle = `rgba(${rgb},.95)`; ctx.lineWidth = 2*dpr; ctx.beginPath(); ctx.arc(x,y,r+3*dpr,0,7); ctx.stroke(); }
+      if(n.s && get(n.s,"user_fields.potential_crossing")){ ctx.strokeStyle = "#fff"; ctx.lineWidth = 1*dpr; ctx.beginPath(); ctx.arc(x,y,r+6*dpr,0,7); ctx.stroke(); }
+      if(n===sel){ ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5*dpr; const pr = r + (8 + Math.sin(NET.t*.08)*3)*dpr; ctx.beginPath(); ctx.arc(x,y,pr,0,7); ctx.stroke(); }
+      if(f.labels && (k>.7 || n.kids>2 || n===sel || n===NET.hover) && !dim){ ctx.globalAlpha = dim?.15:.9; ctx.fillStyle = "#dfe9ef"; ctx.font = `${11*dpr}px ui-monospace,Menlo,Consolas,monospace`; ctx.textAlign="center"; ctx.fillText(n.name, x, y + r + 13*dpr); }
+      ctx.globalAlpha = 1;
+    }
+    $("#nf-hud",w).textContent = `NODES ${NET.nodes.length} · LINKS ${NET.links.length} · ZOOM ${k.toFixed(2)}× · ${NET.alpha>0?"SETTLING":"STABLE"}`;
+  }
+  function loop(){ if(!NET) return; if(NET.alpha>0) step(); draw(); NET.raf = requestAnimationFrame(loop); }
+
+  // interaction
+  const ptrs = new Map(); let drag = null, pan = null, pinch = null, moved = 0;
+  const hit = (sx,sy) => { const [wx,wy] = S2W(sx,sy); let best=null, bd=1e9; for(const n of NET.nodes){ const d = Math.hypot(n.x-wx,n.y-wy); if(d < n.r+8/NET.cam.k && d<bd){bd=d;best=n;} } return best; };
+  const local = e => { const r = cv.getBoundingClientRect(); return [e.clientX-r.left, e.clientY-r.top]; };
+  cv.addEventListener("pointerdown", e => { cv.setPointerCapture(e.pointerId); const [x,y] = local(e); ptrs.set(e.pointerId,[x,y]); moved = 0;
+    if(ptrs.size===2){ const [a,b] = [...ptrs.values()]; pinch = {d:Math.hypot(a[0]-b[0],a[1]-b[1]), k:NET.cam.k}; drag = pan = null; return; }
+    const n = hit(x,y); if(n){ drag = n; cv.style.cursor="grabbing"; } else pan = {x, y, cx:NET.cam.x, cy:NET.cam.y}; });
+  cv.addEventListener("pointermove", e => { const [x,y] = local(e);
+    if(ptrs.has(e.pointerId)) ptrs.set(e.pointerId,[x,y]);
+    if(pinch && ptrs.size===2){ const [a,b] = [...ptrs.values()]; NET.cam.k = clamp(pinch.k * Math.hypot(a[0]-b[0],a[1]-b[1]) / pinch.d, .15, 5); return; }
+    if(drag){ moved++; const [wx,wy] = S2W(x,y); drag.fx = wx; drag.fy = wy; reheat(.25); return; }
+    if(pan){ moved++; NET.cam.x = pan.cx + (x-pan.x); NET.cam.y = pan.cy + (y-pan.y); return; }
+    const h = hit(x,y); if(h!==NET.hover){ NET.hover = h; if(h) sfx.hover(); cv.style.cursor = h?"pointer":"grab"; } });
+  const up = e => { ptrs.delete(e.pointerId); if(ptrs.size<2) pinch = null;
+    if(drag){ if(moved<3){ drag.fx = drag.fy = null; select(drag); } else { savePos(); select(drag,true); } drag = null; }
+    else if(pan){ if(moved<3) select(null); pan = null; }
+    cv.style.cursor = "grab"; };
+  cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
+  cv.addEventListener("wheel", e => { e.preventDefault(); const [x,y] = local(e); const [wx,wy] = S2W(x,y);
+    NET.cam.k = clamp(NET.cam.k * (e.deltaY<0?1.12:1/1.12), .15, 5);
+    const [nx,ny] = S2W(x,y); NET.cam.x += (nx-wx)*NET.cam.k; NET.cam.y += (ny-wy)*NET.cam.k; }, {passive:false});
+  cv.addEventListener("dblclick", e => { const n = hit(...local(e)); if(n){ n.fx = n.fy = null; reheat(.3); } });
+
+  // mobile: start zoomed on your strains
+  if(innerWidth < 820) NET.cam.k = .8;
+  rebuild(); loop();
+}
+
+/* ============================ PROJECT SETTINGS ============================ */
+function renderProjectSettings(body, p){
+  const others = S.projects.filter(x => x.id!==p.id && x.mode!==p.mode);
+  const w = el(`<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(300px,1fr))">
+    <div class="glass card"><div class="h-label">Details</div><div class="grid" style="margin-top:10px">
+      <label class="f">Name<input type="text" id="ps-name" value="${esc(p.name)}"></label>
+      <label class="f">Environment<select id="ps-env">${["indoor","outdoor","greenhouse"].map(e=>`<option ${p.env===e?"selected":""}>${e}</option>`).join("")}</select></label>
+      <label class="f">Start date<input type="date" id="ps-start" value="${p.started.slice(0,10)}"></label>
+      <label class="row small"><label class="switch"><input type="checkbox" id="ps-lib" ${p.includeLibrary?"checked":""}><span></span></label>Include strain library in network</label>
+      <button class="btn primary" id="ps-save">Save</button></div></div>
+    <div class="glass card"><div class="h-label">Link breed ⇄ grow</div><div class="small muted" style="margin:8px 0">Link this ${p.mode} project with a ${p.mode==="grow"?"breeding":"grow"} project for the same batch.</div>
+      <select id="ps-link"><option value="">— not linked —</option>${others.map(o=>`<option value="${o.id}" ${p.linkedId===o.id?"selected":""}>${esc(o.name)}</option>`).join("")}</select>
+      ${p.linkedId&&project(p.linkedId)?`<button class="btn sm" style="margin-top:10px" id="ps-golink">Open linked project →</button>`:""}</div>
+    <div class="glass card"><div class="h-label">Share / backup</div><div class="small muted" style="margin:8px 0">Export this project as one file. Send it by AirDrop, text or email — the other device imports it. Importing a file you already have <b>merges</b> new entries instead of overwriting.</div>
+      <div class="row"><button class="btn" id="ps-exp">⇩ Export project</button></div></div>
+    <div class="glass card"><div class="h-label">Danger zone</div><div class="row" style="margin-top:10px"><button class="btn danger" id="ps-del">Delete project</button></div></div></div>`);
+  body.appendChild(w);
+  $("#ps-save",w).onclick = () => { p.name = $("#ps-name",w).value.trim()||p.name; p.env = $("#ps-env",w).value; p.started = new Date($("#ps-start",w).value+"T12:00:00").toISOString(); p.includeLibrary = $("#ps-lib",w).checked;
+    if(p.netFilters) p.netFilters.src = p.includeLibrary?"all":"user"; p.updated = Date.now(); save(); sfx.ok(); toast("Saved"); render(); };
+  $("#ps-link",w).onchange = e => { const old = p.linkedId && project(p.linkedId); if(old) old.linkedId = null;
+    p.linkedId = e.target.value || null; const n = p.linkedId && project(p.linkedId); if(n){ if(n.linkedId && project(n.linkedId)) project(n.linkedId).linkedId = null; n.linkedId = p.id; }
+    save(); sfx.ok(); render(); };
+  const gl = $("#ps-golink",w); if(gl) gl.onclick = () => go({view:"project", id:p.linkedId});
+  $("#ps-exp",w).onclick = () => exportProjects([p]);
+  $("#ps-del",w).onclick = () => { if(!confirm(`Delete "${p.name}"? Export a backup first if unsure.`)) return; S.projects = S.projects.filter(x=>x!==p); S.projects.forEach(x=>{ if(x.linkedId===p.id) x.linkedId=null; }); save(); go({view:"home"}); };
+}
+
+/* ============================ SETTINGS ============================ */
+function openSettings(){
+  const st = S.settings;
+  const m = modal(`<h2>Settings</h2>
+    <div class="h-label" style="margin:14px 0 8px">Theme</div>
+    <div class="theme-swatches">${THEMES.map(t=>`<button class="sw ${st.theme===t.id?"on":""}" data-t="${t.id}"><i style="background:${t.color};box-shadow:0 0 12px ${t.color}"></i><span class="small">${t.name}</span></button>`).join("")}</div>
+    <div class="form-grid" style="margin-top:16px">
+      <label class="f">HUD intensity<select id="st-hud">${["clean","balanced","full"].map(h=>`<option ${st.hud===h?"selected":""}>${h}</option>`).join("")}</select></label>
+      <label class="f">Units<select id="st-units"><option value="metric" ${st.units==="metric"?"selected":""}>Metric (cm, °C)</option><option value="imperial" ${st.units==="imperial"?"selected":""}>Imperial (in, °F)</option></select></label>
+      <label class="f">Sound volume<input type="range" min="0" max="1" step=".05" id="st-vol" value="${st.volume}"></label>
+    </div>
+    <div class="list" style="margin-top:12px">
+      <label class="row"><label class="switch"><input type="checkbox" id="st-snd" ${st.sound?"checked":""}><span></span></label>Sound effects</label>
+      <label class="row"><label class="switch"><input type="checkbox" id="st-low" ${st.lowPower?"checked":""}><span></span></label>Low-power mode <span class="tiny muted">(no particles, glow or blur — saves battery)</span></label>
+      <label class="row"><label class="switch"><input type="checkbox" id="st-not" ${st.notify?"checked":""}><span></span></label>Notifications for countdowns <span class="tiny muted">(while the app is open/installed)</span></label>
+    </div>
+    <hr class="sep">
+    <div class="h-label" style="margin-bottom:8px">Data</div>
+    <div class="row"><button class="btn" id="st-exp">⇩ Export everything</button><button class="btn" id="st-imp">⇪ Import file</button><button class="btn" id="st-tpl">⇩ AI strain template</button><button class="btn" id="st-siri">🎙 Siri / voice setup</button></div>
+    <div class="tiny muted" style="margin-top:8px">All data stays on this device. Back up regularly with Export.</div>
+    <hr class="sep"><div class="row"><button class="btn danger" id="st-reset">Erase all data</button><span class="tiny muted mono">BlackBoxGreens · Phase 1 · v0.1.0</span></div>
+    <div class="modal-actions"><button class="btn primary" data-close>Done</button></div>`, render);
+  $$(".sw",m).forEach(b => b.onclick = () => { st.theme = b.dataset.t; $$(".sw",m).forEach(x=>x.classList.remove("on")); b.classList.add("on"); applySettings(); save(); sfx.ok(); });
+  $("#st-hud",m).onchange = e => { st.hud = e.target.value; applySettings(); save(); };
+  $("#st-units",m).onchange = e => { st.units = e.target.value; save(); };
+  $("#st-vol",m).oninput = e => { st.volume = +e.target.value; save(); sfx.tap(); };
+  $("#st-snd",m).onchange = e => { st.sound = e.target.checked; save(); sfx.toggle(true); };
+  $("#st-low",m).onchange = e => { st.lowPower = e.target.checked; applySettings(); save(); };
+  $("#st-not",m).onchange = async e => { if(e.target.checked && "Notification" in window){ const r = await Notification.requestPermission(); st.notify = r==="granted"; if(!st.notify){ e.target.checked=false; toast("Notifications were blocked"); } } else st.notify = false; save(); };
+  $("#st-exp",m).onclick = () => exportProjects(S.projects, true);
+  $("#st-imp",m).onclick = importFlow;
+  $("#st-tpl",m).onclick = () => download("blackboxgreens-strain-researcher.json", JSON.stringify(TEMPLATE_FILE,null,2));
+  $("#st-siri",m).onclick = openSiriHelp;
+  $("#st-reset",m).onclick = () => { if(!confirm("Erase ALL projects and strains on this device? This cannot be undone.")) return; localStorage.removeItem(KEY); location.reload(); };
+}
+function openSiriHelp(){
+  const base = location.href.split("?")[0].split("#")[0];
+  modal(`<h2>Voice logging (Siri / Google Assistant)</h2>
+    <div class="small" style="line-height:1.6;margin-top:8px">BlackBoxGreens opens a special link that adds a diary entry and resets matching timers:
+    <pre class="mono tiny glass" style="padding:10px;white-space:pre-wrap;word-break:break-all">${esc(base)}?action=log&amp;project=PROJECT%20NAME&amp;do=watered&amp;note=YOUR%20NOTE</pre>
+    <b class="accent">iPhone (Shortcuts app):</b><br>
+    1. New Shortcut → add <i>Ask for Input</i> (prompt: "What did you do?").<br>
+    2. Add <i>URL</i>: the link above, replacing <code>watered</code> with the <i>Provided Input</i> variable (and your project name).<br>
+    3. Add <i>Open URLs</i>. Name the shortcut "Log grow". Say <i>"Hey Siri, log grow"</i>.<br><br>
+    <b class="accent">Android:</b> make a Google Assistant routine or a home-screen shortcut that opens the same link.<br><br>
+    <span class="muted">Actions that reset timers: ${ACTIONS.join(", ")}. Anything else is saved as a note. Note: the desktop apps don't receive voice links — use your phone.</span></div>
+    <div class="modal-actions"><button class="btn primary" data-close>Got it</button></div>`);
+}
+
+/* ============================ IMPORT / EXPORT ============================ */
+function exportStrainsFile(list){ return {bbg_export:1, kind:"strains", app:"BlackBoxGreens", exported:new Date().toISOString(), strains:list}; }
+function exportProjects(list, everything){
+  const strainIds = new Set();
+  const data = {bbg_export:1, kind: everything?"all":"project", app:"BlackBoxGreens", exported:new Date().toISOString(),
+    projects: list, strains: everything ? S.strains.filter(s=>s.source==="user") : S.strains.filter(s => s.source==="user" && (s.projectId && list.some(p=>p.id===s.projectId)))};
+  if(everything) data.settings = S.settings;
+  const name = everything ? `blackboxgreens-backup-${todayISO()}.json` : `blackboxgreens-${list[0].name.replace(/[^a-z0-9]+/gi,"-").toLowerCase()}-${todayISO()}.json`;
+  download(name, JSON.stringify(data,null,2)); sfx.ok(); toast("Exported " + name);
+}
+async function importFlow(){
+  const f = await pickFile(".json,application/json"); if(!f) return;
+  let o; try{ o = JSON.parse(await f.text()); }catch(e){ sfx.warn(); return toast("That file isn't valid JSON"); }
+  const r = importData(o); if(!r) { sfx.warn(); return toast("Unrecognized file"); }
+  save(); sfx.ok(); toast(r); render();
+}
+function importData(o){
+  // 1) AI strain research template (filled)
+  if(o._blackbox_greens && Array.isArray(o.strains)){
+    if(!o.strains.length) return "No strains in that file yet — fill it with your AI first";
+    let n = 0; o.strains.forEach(s => { stripGuides(s); const existing = findStrainByName(get(s,"identity.name"));
+      const sources = (o.sources||[]).filter(src => JSON.stringify(s).includes(`"${src.id}"`));
+      const rec = Object.assign(s, {id: existing&&existing.source==="user"?existing.id:uid("st"), source:"user", updated:Date.now(), _sources:sources, _meta:o.meta||null});
+      rec.user_fields = Object.assign({tags:[],potential_crossing:false,personal_notes:null}, rec.user_fields||{});
+      if(existing && existing.source==="user") Object.assign(existing, rec); else S.strains.push(rec); n++; });
+    return `Imported ${n} strain(s)`;
+  }
+  // 2) single strain object or array
+  if(o.identity && o.identity.name){ return importData({_blackbox_greens:{}, strains:[o]}); }
+  if(Array.isArray(o) && o[0] && o[0].identity){ return importData({_blackbox_greens:{}, strains:o}); }
+  // 3) BlackBoxGreens export (merge)
+  if(o.bbg_export){
+    let np=0, ne=0, ns=0;
+    (o.strains||[]).forEach(s => { const ex = strainById(s.id); if(!ex){ S.strains.push(JSON.parse(JSON.stringify(s))); ns++; } else if((s.updated||0) > (ex.updated||0)){ Object.assign(ex,s); ns++; } });
+    (o.projects||[]).forEach(p => { const ex = project(p.id);
+      if(!ex){ S.projects.push(JSON.parse(JSON.stringify(p))); np++; return; }
+      ["entries","timers","crosses","plants"].forEach(k => { const have = new Map((ex[k]||[]).map(x=>[x.id,x])); (p[k]||[]).forEach(x => { if(!have.has(x.id)){ (ex[k]=ex[k]||[]).push(JSON.parse(JSON.stringify(x))); ne++; } }); });
+      if((p.updated||0) > (ex.updated||0)){ ["name","env","stage","stageDates","started"].forEach(k => ex[k] = p[k]); }
+      ex.updated = Math.max(ex.updated||0, p.updated||0); });
+    return `Merged: ${np} new project(s), ${ne} new item(s), ${ns} strain(s)`;
+  }
+  return null;
+}
+function exportICS(p, t){
+  const d = new Date(t.date), ds = d.toISOString().slice(0,10).replace(/-/g,""), nx = new Date(d.getTime()+DAY).toISOString().slice(0,10).replace(/-/g,"");
+  const ics = ["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//BlackBoxGreens//EN","BEGIN:VEVENT",`UID:${t.id}@blackboxgreens`,`DTSTAMP:${new Date().toISOString().replace(/[-:]/g,"").slice(0,15)}Z`,
+    `DTSTART;VALUE=DATE:${ds}`,`DTEND;VALUE=DATE:${nx}`,`SUMMARY:${t.label} — ${p.name}`,"DESCRIPTION:BlackBoxGreens countdown",
+    "BEGIN:VALARM","TRIGGER:-PT15H","ACTION:DISPLAY","DESCRIPTION:Reminder","END:VALARM","END:VEVENT","END:VCALENDAR"].join("\r\n");
+  download(`${t.label.replace(/\W+/g,"-")}.ics`, ics, "text/calendar"); toast("Open the .ics to add it to your calendar");
+}
+
+/* ============================ MODAL ============================ */
+let modalAfter = null;
+function modal(html, after){
+  closeModal(true); modalAfter = after || null;
+  const back = el(`<div class="modal-back"><div class="modal glass bracket">${html}</div></div>`);
+  back.addEventListener("pointerdown", e => { if(e.target===back) back._down = true; });
+  back.addEventListener("click", e => { if(e.target===back && back._down) closeModal(); back._down = false; });
+  $$("[data-close]",back).forEach(b => b.onclick = () => closeModal());
+  $("#modal-root").appendChild(back); sfx.open(); return back.firstElementChild;
+}
+function closeModal(silent){ const r = $("#modal-root"); if(!r.children.length) return; r.innerHTML = ""; if(!silent){ sfx.close(); if(modalAfter){ const a = modalAfter; modalAfter = null; a(); } } }
+addEventListener("keydown", e => { if(e.key==="Escape") closeModal(); });
+
+/* ============================ URL ACTIONS (voice) ============================ */
+function handleURL(){
+  const q = new URLSearchParams(location.search); if(q.get("action")!=="log") return;
+  const pn = norm(q.get("project")||""); const p = S.projects.find(x => norm(x.name)===pn) || S.projects.find(x=>x.mode==="grow") || S.projects[0];
+  history.replaceState(null,"",location.pathname);
+  if(!p) return toast("Create a project first");
+  const said = (q.get("do")||"").toLowerCase();
+  const acts = ACTIONS.filter(a => said.includes(a.split(" ")[0]));
+  const note = [q.get("note")||"", acts.length?"":said].filter(Boolean).join(" — ");
+  S.route = {view:"project", id:p.id, tab: p.mode==="grow"?"hub":"diary"};
+  logActions(p, acts.length?acts:["note"], note);
+}
+
+/* ============================ NOTIFICATIONS ============================ */
+function checkDue(){
+  if(!S.settings.notify || !("Notification" in window) || Notification.permission!=="granted") return;
+  S.projects.forEach(p => (p.timers||[]).forEach(t => {
+    const s = timerState(t); const key = todayISO();
+    const due = (t.kind==="until" && s.value<=0) || (t.kind==="since" && t.every && s.value>=t.every);
+    if(due && t.notified!==key){ t.notified = key; save();
+      try{ new Notification("BlackBoxGreens", {body: `${p.name}: ${t.label} — ${t.kind==="until"?(s.value===0?"today":Math.abs(s.value)+" days overdue"):s.value+" days since"}`, icon:"icons/icon-192.png"}); }catch(e){} }
+  }));
+}
+
+/* ============================ TEMPLATE (AI file) ============================ */
+const TEMPLATE_FILE = window.BBG_TEMPLATE_FILE || null;
+const TEMPLATE = (TEMPLATE_FILE && TEMPLATE_FILE.strain_template) || {
+  identity:{name:null,aliases:[],breeder:null,selection_or_cut:null,other_versions:[],seed_types_available:[],generation:null,is_landrace:false,is_clone_only:false,release_year:null},
+  lineage:{status:null,mother:{name:null,breeder:null},father:{name:null,breeder:null},alternate_lineages:[],extra_parents:[],landrace_ancestors:[],kannapedia_id:null,confidence:"unknown",sources:[],notes:null},
+  chemotype:{type:null,bt_bd_genotype:null,thc_pct:{min:null,max:null,avg:null,confidence:"unknown",sources:[]},cbd_pct:{min:null,max:null,avg:null,confidence:"unknown",sources:[]},cbg_pct:{min:null,max:null,avg:null,confidence:"unknown",sources:[]},thcv_pct:{min:null,max:null,avg:null,confidence:"unknown",sources:[]},thc_cbd_ratio:null,notes:null},
+  terpenes:{dominant:[],total_terpenes_pct:{min:null,max:null,confidence:"unknown",sources:[]},aroma:[],flavor:[],notes:null},
+  street_profile:{species_mix:{indica:null,sativa:null,ruderalis:null},label:null,leaf_type:null,reported_effects:[],confidence:"unknown",sources:[]},
+  growth:{flowering_trigger:null,autoflower_genetics:null,flowering_weeks:{min:null,max:null,confidence:"unknown",sources:[]},seed_to_harvest_days:{min:null,max:null,confidence:"unknown",sources:[]},outdoor_harvest_window:null,height_indoor_cm:{min:null,max:null,confidence:"unknown",sources:[]},height_outdoor_cm:{min:null,max:null,confidence:"unknown",sources:[]},stretch:null,yield_indoor_g_per_m2:{min:null,max:null,confidence:"unknown",sources:[]},yield_outdoor_g_per_plant:{min:null,max:null,confidence:"unknown",sources:[]},difficulty_1to5:null,best_environments:[],climate_notes:null,feeding_notes:null,structure_notes:null},
+  resistance:{mold_bud_rot_1to5:null,powdery_mildew_1to5:null,pests_1to5:null,cold_1to5:null,heat_1to5:null,drought_1to5:null,hermaphrodite_risk:null,confidence:"unknown",sources:[],notes:null},
+  origin:{geographic_region:null,countries:[],map_point:{lat:null,lon:null},confidence:"unknown",sources:[],notes:null},
+  breeding_profile:{stability_1to5:null,known_phenotypes:[],notable_dominant_traits:[],good_parent_for:[],notes:null},
+  user_fields:{tags:[],potential_crossing:false,personal_notes:null}
+};
+
+/* ============================ BOOT ============================ */
+applySettings(); bgLoop(); handleURL(); render();
+setInterval(checkDue, 60000); setTimeout(checkDue, 3000);
+if("serviceWorker" in navigator && /^https?:/.test(location.protocol)) navigator.serviceWorker.register("sw.js").catch(()=>{});
+window.BBG = {S, save:flush, render, importData};
+})();

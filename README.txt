@@ -1,0 +1,257 @@
+==============================================================
+  BLACKBOXGREENS  —  Breeding & Grow Diary
+  Phase 1  ·  version 0.1.0
+==============================================================
+
+BlackBoxGreens keeps track of cannabis / plant grows and breeding
+projects: diaries, timers, countdowns, crosses, and an interactive
+"network web" of strains and their parents.
+
+Everything you enter is stored ON YOUR DEVICE. Nothing is sent to
+any server. Back up with Export (see section 8).
+
+
+--------------------------------------------------------------
+ 1. INSTALLING
+--------------------------------------------------------------
+
+WINDOWS
+  1. Unzip "BlackBoxGreens-win.zip" anywhere (e.g. Documents).
+  2. Open the folder and double-click "BlackBoxGreens.exe".
+  3. The app isn't signed yet, so Windows may say
+     "Windows protected your PC". Click  More info  >  Run anyway.
+     You only need to do this once.
+  Tip: right-click BlackBoxGreens.exe > Send to > Desktop (create
+  shortcut) to put it on your desktop.
+
+MAC
+  1. Unzip "BlackBoxGreens-mac.zip" and drag "BlackBoxGreens.app"
+     into your Applications folder.
+  2. The FIRST time only: right-click the app > Open > Open.
+  3. If macOS says the app "is damaged" or won't open, open
+     Terminal (Applications > Utilities) and paste these two lines:
+        xattr -cr /Applications/BlackBoxGreens.app
+        codesign --force --deep -s - /Applications/BlackBoxGreens.app
+     then open it again. (This gives the app a local signature;
+     it's needed because the app isn't signed by Apple yet.)
+  Apple Silicon (M1/M2/M3/M4) and Intel Macs each have their own
+  zip — use the one that matches your Mac
+  (Apple menu > About This Mac).
+
+IPHONE (home-screen app)
+  1. Open your BlackBoxGreens web address in SAFARI
+     (e.g. https://YOURNAME.github.io/blackbox-greens/).
+  2. Tap the Share button > "Add to Home Screen" > Add.
+  3. Open it from the new icon. It runs full-screen and works
+     offline after the first visit.
+  Android: open the address in Chrome > menu > "Install app".
+
+NOTE: Each device keeps its own data. To move or share data
+between devices, use Export / Import (section 8).
+
+
+--------------------------------------------------------------
+ 2. THE BASICS
+--------------------------------------------------------------
+
+  Home screen ........ all your projects + the strain catalog
+  ⚙ (top right) ...... Settings: theme, units, sounds, backups
+  BLACKBOXGREENS logo  tap it any time to go back Home
+  Esc / tap outside .. closes a popup
+
+
+--------------------------------------------------------------
+ 3. STARTING A PROJECT
+--------------------------------------------------------------
+
+  Home > "+ New project", then choose:
+
+  BREEDING  — crosses, generations (F1–F6, BX, S1, IBL),
+              lineage web. Opens on the NETWORK tab.
+  GROWING   — diary, timers, countdowns, stage tracking.
+              Opens on the HUB (ring) tab.
+
+  Also pick: name, indoor / outdoor / greenhouse, start date,
+  and whether to include the known strain library in the web.
+
+  Linking: a breeding project and a grow project for the same
+  batch can be linked (project > PROJECT tab > Link).
+
+
+--------------------------------------------------------------
+ 4. HUB (the ring screen)
+--------------------------------------------------------------
+
+  Center ......... day of the project, current stage, day in stage
+  Outer ring ..... stages (seedling > veg > flower > dry > cure > done)
+  Inner rings .... your timers, filling up as days pass
+                   (orange = overdue / past target)
+
+  STAGE: tap a stage button to move the project to that stage.
+
+  TIMERS:
+   • "Days since"  counts UP from the last time you did something
+     (watered, fed, flushed…). Set "target every N days" and the
+     ring turns orange when you're past it.  ✓ Done resets it.
+   • "Days until"  counts DOWN to a date (flip, harvest, end of
+     cure…).  📅 downloads a calendar file — open it to add the
+     date (with a reminder) to your phone or computer calendar.
+
+  QUICK LOG: tap actions (watered, fed, topped…) then
+  "Log selected now". This writes a diary entry AND resets any
+  timer linked to those actions.
+
+
+--------------------------------------------------------------
+ 5. DIARY / LOG
+--------------------------------------------------------------
+
+  "+ Entry" records: date, stage, height, pH, EC, temperature,
+  humidity, light hours, water, actions and notes.
+
+  • Every entry shows ▲/▼ changes compared with the entry before it.
+  • TRENDS draws lines for height, pH, EC, temp and humidity once
+    you have two or more entries.
+  • 🪴 Plants: track the whole batch as one, or split it into
+    individual plants (#1, #2… for pheno hunts). Entries can be
+    for the batch or for one plant, and the list can be filtered.
+
+
+--------------------------------------------------------------
+ 6. STRAINS & THE AI RESEARCH FILE
+--------------------------------------------------------------
+
+  STRAINS tab (or Home > Open catalog):
+   • Search, and filter: ALL / MINE / LIBRARY / POTENTIAL ×
+   • "+ Add strain" — fill in the form by hand. "{ } Raw JSON"
+     lets you edit every field directly.
+   • "☑ Select" — pick many strains and apply changes to all of
+     them at once: add/remove tags, mark as potential crossing,
+     set a field (chemotype, generation, breeder, mold resistance…),
+     export, or delete.
+
+  ADDING A STRAIN WITH YOUR AI (Claude, ChatGPT, Gemini…):
+   1. Settings > "AI strain template" downloads
+      blackbox-greens-strain-researcher.json
+   2. Upload that file to your AI and type, for example:
+        Fill this out for Blue Dream by Humboldt Seed Organization.
+   3. Save the AI's reply as a .json file.
+   4. STRAINS > "⇪ Import .json" and pick that file.
+  The AI marks every number with a confidence level:
+   HIGH = DNA test / lab results / research
+   MEDIUM = breeder-stated or one lab result
+   LOW = crowd reports or unsourced
+   DISPUTED = sources disagree
+  Sources it used are listed at the bottom of the strain.
+
+  SCIENCE vs STREET TERMS
+   • Chemotype is the scientific label:
+       Type I = THC-dominant   Type II = balanced THC:CBD
+       Type III = CBD-dominant Type IV = CBG-dominant
+   • Indica / Sativa / Ruderalis % is kept as a street label for
+     plant shape, leaf width and flowering time — not chemistry.
+
+  STARTER LIBRARY: Phase 1 includes ~28 well-known foundation
+  strains with lineage only (tag: starter-sample). Phase 2 replaces
+  it with the full researched library (ranges, confidence, sources).
+
+
+--------------------------------------------------------------
+ 7. NETWORK WEB
+--------------------------------------------------------------
+
+  Each dot is a strain. Lines connect strains to their parents.
+  Big dots = strains with many offspring.
+
+  • COLOR BY: species mix, chemotype, THC, origin, flowering type,
+    mold resistance, generation.  SIZE BY: offspring, stability, or
+    uniform.
+  • Toggles (street type, chemotype, flowering, min THC, mine /
+    library, potential crossing only) filter the web live.
+  • Tap a dot: its ancestors light up (theme color) and its
+    descendants light up (orange). A panel shows the details.
+  • Drag a dot to move and pin it. Double-click to unpin.
+    Drag the background to pan. Scroll / pinch to zoom.
+  • Find strain: type a name and press Enter.
+  • Your own strains have a ring around them. Potential-crossing
+    strains have a second white ring. Dashed dots are parents that
+    aren't in your catalog (tap one to add it).
+
+
+--------------------------------------------------------------
+ 8. CROSSES (breeding projects)
+--------------------------------------------------------------
+
+  "+ Cross" records mother (♀), father (♂), generation, date,
+  seeds collected and how many germinated (germination % is shown).
+  "Save as strain" adds the offspring to your catalog with its
+  parents, so it appears in the network web.
+
+  Coming in Phase 3: the Potential Crossing screen — drag strains
+  into (A) × (B) slots to predict the top 6 phenotypes, save one as
+  a goal, score Goal Match %, and graduate lines to IBL profiles.
+
+
+--------------------------------------------------------------
+ 9. BACKUP, MOVING DEVICES, SHARING
+--------------------------------------------------------------
+
+  • Settings > "Export everything" saves one backup file of all
+    projects and your strains. Do this regularly.
+  • Project tab > "Export project" saves just that project — send
+    it to a helper by AirDrop, text or email.
+  • "Import file" (Home or Settings) loads either kind of file.
+    If the project already exists, import MERGES: new entries,
+    timers, crosses and plants are added; nothing is overwritten.
+  • Settings > "Erase all data" wipes this device. Export first!
+
+
+--------------------------------------------------------------
+ 10. VOICE LOGGING (Siri / Google Assistant)
+--------------------------------------------------------------
+
+  Settings > "Siri / voice setup" shows your personal link and the
+  steps to build an iPhone Shortcut ("Hey Siri, log grow"). Saying
+  an action like "watered" or "fed" logs it and resets its timer;
+  anything else is saved as a note. Voice links open the phone
+  (home-screen) version, not the desktop apps.
+
+
+--------------------------------------------------------------
+ 11. SETTINGS
+--------------------------------------------------------------
+
+  Themes ......... Ember (red), Amber Resin (orange),
+                   Limonene (yellow), Cryo (blue),
+                   Chlorophyll (green), Anthocyanin (purple),
+                   Trichome (white)
+  HUD intensity .. clean / balanced / full
+  Units .......... metric (cm, °C) or imperial (in, °F).
+                   Data is stored in metric and converted for display.
+  Sound effects .. on/off + volume
+  Low-power ...... turns off particles, glow and blur (battery saver)
+  Notifications .. alerts for due countdowns and overdue timers
+                   while the app is open / installed
+
+
+--------------------------------------------------------------
+ 12. TROUBLESHOOTING
+--------------------------------------------------------------
+
+  • Lost data after clearing browser history (iPhone): home-screen
+    apps share Safari's storage on some iOS versions. Export backups.
+  • "Storage full": export a backup, then delete old projects.
+  • Web looks tangled: Network > "⟲ Re-settle web".
+  • Something broken? Note what you tapped and what happened.
+
+
+--------------------------------------------------------------
+ ROADMAP
+--------------------------------------------------------------
+  Phase 2: full researched strain library, more graphs (trait radar,
+           particle terrain, indica/sativa/ruderalis + chemotype
+           triangle, origin map, terpene wheel, scatter, timelines),
+           pest & disease reference, dry/cure tracker, photos.
+  Phase 3: Potential Crossing predictor, goals, Goal Match %,
+           IBL profiles.
+==============================================================
