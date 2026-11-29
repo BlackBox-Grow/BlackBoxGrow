@@ -207,3 +207,55 @@ legend{font-family:var(--mono);font-size:11px;letter-spacing:.18em;color:var(--a
 .net-info.collapsed > :not(.spread):not(h3):not(.net-actions){display:none}
 .net-info.collapsed .net-collapse{transform:rotate(-90deg)}
 .net-info.collapsed h3{margin-bottom:0}
+
+/* ---------- HUB v2 ---------- */
+.hub2{display:grid;grid-template-columns:minmax(230px,1fr) minmax(360px,1.7fr) minmax(230px,1fr);gap:12px;align-items:start}
+.hub-col{display:grid;gap:12px}
+.hub-core{position:relative;padding:12px;min-height:520px;display:flex;flex-direction:column}
+.hub-core-top{display:flex;justify-content:space-between;align-items:center}
+.hub-svg-wrap{position:relative;flex:1;display:flex;align-items:center;justify-content:center}
+.hub-svg{width:100%;max-width:620px;height:auto;overflow:visible}
+.hub-legend{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;font-size:11px;font-family:var(--mono);margin-top:6px}
+.hub-legend .lg{display:flex;align-items:center;gap:6px}
+.holo-disc{fill:rgba(var(--accent-rgb),.05);stroke:rgba(var(--accent-rgb),.25)}
+.holo-dash{fill:none;stroke:rgba(var(--accent-rgb),.55);stroke-width:1.5;stroke-dasharray:6 10;animation:dashspin 14s linear infinite}
+.holo-dash.d2{stroke-dasharray:2 8;animation-duration:22s;animation-direction:reverse;opacity:.7}
+.holo-dots{fill:none;stroke:var(--accent2);stroke-width:4;stroke-linecap:round;stroke-dasharray:0 22;animation:dashspin 10s linear infinite;opacity:.8}
+.holo-orbit{fill:none;stroke:rgba(var(--accent-rgb),.2);stroke-width:1;stroke-dasharray:1 7;animation:dashspin 60s linear infinite}
+@keyframes dashspin{to{stroke-dashoffset:-400}}
+.low-power .holo-dash,.low-power .holo-dots,.low-power .holo-orbit{animation:none}
+.hseg,.htimer,.hcore-btn{cursor:pointer}
+.hseg.hover .hseg-arc{stroke-width:9;stroke:var(--accent2)}
+.htimer.hover .htimer-arc{stroke-width:16}
+.htimer.over .htimer-arc{animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.35}}
+.hcore-btn:hover circle:first-child{stroke-opacity:.9}
+.hub-pop{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(300px,calc(100% - 24px));padding:16px;z-index:4;animation:rise .2s;background:var(--glass-strong)}
+.hub-pop.wide{width:min(460px,calc(100% - 24px))}
+.hub-radial{position:absolute;inset:0;z-index:3;animation:fade .2s;background:radial-gradient(circle at 50% 50%,rgba(3,6,8,.82) 0 42%,rgba(3,6,8,.55) 58%,transparent 72%)}
+.rad-chip{position:absolute;transform:translate(-50%,-50%);background:rgba(5,9,12,.85)!important;white-space:nowrap}
+.rad-go{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:96px;height:96px;border-radius:50%;border:2px solid var(--accent);background:radial-gradient(circle,rgba(var(--accent-rgb),.35),#050b0e 70%);color:var(--accent2);font-family:var(--mono);letter-spacing:.15em;font-size:14px;cursor:pointer;box-shadow:0 0 30px rgba(var(--accent-rgb),.45)}
+.rad-full{position:absolute;left:50%;bottom:2%;transform:translateX(-50%)}
+.rad-x{position:absolute;right:2%;top:2%}
+.mini .mini-plot{margin-top:6px}
+
+/* ---------- GRAPHS ---------- */
+.g-picker{margin-bottom:12px;padding:12px}
+.g-stage{padding:16px;min-height:420px}
+.g-plot{position:relative}
+.g-svg{width:100%;height:auto;display:block;overflow:visible}
+.g-grid{stroke:rgba(255,255,255,.08);stroke-width:1}
+.g-ax{fill:var(--dim);font-size:11px;font-family:var(--mono)}
+.g-axl{fill:var(--text);font-size:12px;font-family:var(--mono);letter-spacing:.08em}
+.g-cross{stroke:rgba(255,255,255,.35);stroke-width:1;stroke-dasharray:3 3}
+.g-dot{transition:r .15s, stroke-width .15s}
+.g-dot.hot{stroke:#fff;stroke-width:2.5}
+.g-legend{display:flex;flex-wrap:wrap;gap:12px;margin:0 0 8px;font-size:12px}
+.g-legend .lg{display:flex;align-items:center;gap:6px}
+.gtip{position:absolute;display:none;pointer-events:none;padding:8px 10px;font-size:12px;z-index:5;max-width:260px;background:var(--glass-strong)}
+.terrain canvas{display:block;cursor:grab;touch-action:none}
+.map-pulse{animation:pulse 2.4s ease-in-out infinite}
+.low-power .map-pulse{animation:none}
+
+@media (max-width:1100px){ .hub2{grid-template-columns:1fr 1fr} .hub-core{grid-column:1/-1;order:-1} }
+@media (max-width:820px){ .hub2{grid-template-columns:1fr} .hub-core{min-height:auto} .rad-chip{font-size:10px;padding:5px 8px} .rad-go{width:72px;height:72px;font-size:12px} }

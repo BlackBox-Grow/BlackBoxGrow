@@ -129,6 +129,7 @@ function toast(msg){ const t = el(`<div class="toast glass bracket">${esc(msg)}<
 /* ============================ ROUTER ============================ */
 function go(route){ S.route = route; save(); render(); }
 function render(){
+  if(typeof stopGraphs==="function") stopGraphs();
   const r = S.route || {view:"home"};
   const v = $("#view"); v.innerHTML = "";
   if(r.view === "project" && project(r.id)) renderProject(v, project(r.id), r.tab);
@@ -183,7 +184,7 @@ function renderHome(v){
 
 /* ============================ PROJECT ============================ */
 function tabsFor(p){
-  const t = [["hub","Hub"],["network","Network"],["strains","Strains"]];
+  const t = [["hub","Hub"],["graphs","Graphs"],["network","Network"],["strains","Strains"]];
   if(p.mode==="grow") t.push(["diary","Diary"]); else t.push(["crosses","Crosses"],["diary","Log"]);
   t.push(["settings","Project"]); return t;
 }
@@ -200,7 +201,7 @@ function renderProject(v, p, tab){
   v.appendChild(pg);
   const body = $("#tabbody", pg);
   stopNet();
-  ({hub:renderHub, network:renderNetwork, strains:renderStrains, diary:renderDiary, crosses:renderCrosses, settings:renderProjectSettings}[tab]||renderHub)(body, p);
+  ({hub:renderHub, graphs:renderGraphs, network:renderNetwork, strains:renderStrains, diary:renderDiary, crosses:renderCrosses, settings:renderProjectSettings}[tab]||renderHub)(body, p);
 }
 
 /* ---------- New project wizard ---------- */
@@ -249,7 +250,7 @@ function timerState(t){
     return {value: d, unit: d>=0?"days until":"days overdue", frac, over: d < 0, text: fmtDate(t.date)};
   }
 }
-function renderHub(body, p){
+function renderHubOld(body, p){
   const timers = p.timers || [];
   const wrap = el(`<div class="hub">
     <div class="glass bracket hub-ring" id="ring"></div>
@@ -695,7 +696,7 @@ const TRAITS = {
 let NET = null;
 function stopNet(){ if(NET){ cancelAnimationFrame(NET.raf); NET.ro && NET.ro.disconnect(); NET = null; } }
 function renderNetwork(body, p){
-  const f = Object.assign({trait:"species", size:"offspring", dom:{"indica-dom":1,"sativa-dom":1,hybrid:1,ruderalis:1,none:1}, chemo:{I:1,II:1,III:1,IV:1,none:1}, trig:{photoperiod:1,autoflower:1,fast_version:1,none:1}, thcMin:0, src:p.includeLibrary?"all":"user", pcOnly:false, ghosts:true, labels:true}, p.netFilters||{});
+  const f = netDefaults(p);
   p.netFilters = f;
   const w = el(`<div class="net-wrap">
     <div class="glass net-side">
@@ -754,15 +755,7 @@ function renderNetwork(body, p){
   function resize(){ const r = stage.getBoundingClientRect(); cv.width = r.width*devicePixelRatio; cv.height = r.height*devicePixelRatio; cv.style.width=r.width+"px"; cv.style.height=r.height+"px"; }
   NET.ro = new ResizeObserver(resize); NET.ro.observe(stage); resize();
 
-  function visible(s){
-    if(f.src!=="all" && s.source!==f.src) return false;
-    if(f.pcOnly && !get(s,"user_fields.potential_crossing")) return false;
-    if(!f.dom[dominance(s)||"none"]) return false;
-    if(!f.chemo[get(s,"chemotype.type")||"none"]) return false;
-    if(!f.trig[get(s,"growth.flowering_trigger")||"none"]) return false;
-    if(f.thcMin>0){ const t = get(s,"chemotype.thc_pct")||{}; const v = t.avg??t.max??t.min; if(v==null || v < f.thcMin) return false; }
-    return true;
-  }
+  const visible = s => strainVisible(s,f);
   function rebuild(){
     const old = new Map(NET.nodes.map(n=>[n.key,n]));
     const nodes = [], byKey = new Map();
@@ -1031,7 +1024,7 @@ function openSettings(){
     <div class="h-label" style="margin-bottom:8px">Data</div>
     <div class="row"><button class="btn" id="st-exp">⇩ Export everything</button><button class="btn" id="st-imp">⇪ Import file</button><button class="btn" id="st-tpl">⇩ AI strain template</button><button class="btn" id="st-siri">🎙 Siri / voice setup</button></div>
     <div class="tiny muted" style="margin-top:8px">All data stays on this device. Back up regularly with Export.</div>
-    <hr class="sep"><div class="row"><button class="btn danger" id="st-reset">Erase all data</button><span class="tiny muted mono">BlackBoxGreens · Phase 1 · v0.1.1</span></div>
+    <hr class="sep"><div class="row"><button class="btn danger" id="st-reset">Erase all data</button><span class="tiny muted mono">BlackBoxGreens · v0.2.0</span></div>
     <div class="modal-actions"><button class="btn primary" data-close>Done</button></div>`, render);
   $$(".sw",m).forEach(b => b.onclick = () => { st.theme = b.dataset.t; $$(".sw",m).forEach(x=>x.classList.remove("on")); b.classList.add("on"); applySettings(); save(); sfx.ok(); });
   $("#st-hud",m).onchange = e => { st.hud = e.target.value; applySettings(); save(); };
@@ -1162,6 +1155,527 @@ const TEMPLATE = (TEMPLATE_FILE && TEMPLATE_FILE.strain_template) || {
   breeding_profile:{stability_1to5:null,known_phenotypes:[],notable_dominant_traits:[],good_parent_for:[],notes:null},
   user_fields:{tags:[],potential_crossing:false,personal_notes:null}
 };
+
+/* ============================ HUB v2 (interactive holographic rings) ============================ */
+const SERIES = ["#3aa8e0","#c98420","#26b07a","#a964e8","#e8557a"]; // validated categorical order (dark surface)
+function stagesFor(p){ return p.mode==="breed"?["planning","pollinating","seeding","harvested","stored"]:STAGES; }
+function renderHub(body, p){
+  const timers = p.timers || [];
+  const stages = stagesFor(p);
+  const w = el(`<div class="hub2">
+    <div class="hub-col">
+      <div class="glass card"><div class="spread"><div class="h-label">Timers</div><button class="btn sm primary" id="t-add">＋ Timer</button></div>
+        <div class="list" id="t-list" style="margin-top:10px"></div></div>
+      <div class="glass card" id="hub-next"></div>
+    </div>
+    <div class="glass bracket hub-core" id="hub-core">
+      <div class="hub-core-top"><span class="h-label">${p.mode==="breed"?"Breeding":"Grow"} core</span><button class="icon-btn" id="hub-help" title="How the Hub works">?</button></div>
+      <div class="hub-svg-wrap" id="hub-svgwrap"></div>
+      <div class="hub-legend" id="hub-legend"></div>
+    </div>
+    <div class="hub-col" id="hub-right"></div>
+  </div>`);
+  body.appendChild(w);
+
+  // ----- left: timers list
+  const tl = $("#t-list", w);
+  if(!timers.length) tl.appendChild(el(`<div class="muted small">No timers yet. Add "days since" counters (watered, fed…) or "days until" countdowns (flip, harvest…).</div>`));
+  timers.forEach((t,i) => {
+    const s = timerState(t), col = s.over ? "var(--bad)" : SERIES[i % SERIES.length];
+    const row = el(`<div class="timer" style="cursor:pointer"><span class="dot" style="color:${col};background:${col}"></span><div class="n" style="color:${col}">${Math.abs(s.value)}</div>
+      <div style="flex:1;min-width:0"><div style="font-weight:600">${esc(t.label)}</div><div class="tiny muted mono">${s.unit.toUpperCase()}${s.text?" · "+esc(s.text):""}</div></div>
+      ${t.kind==="since"?`<button class="btn sm" data-done>✓</button>`:`<button class="btn sm" data-ics title="Add to calendar">📅</button>`}</div>`);
+    row.onclick = ev => { if(ev.target.closest("button")) return; openTimerPop(t, i); };
+    const d = $("[data-done]",row); if(d) d.onclick = () => logActions(p,[t.action||t.label.toLowerCase()],"",t);
+    const ic = $("[data-ics]",row); if(ic) ic.onclick = () => exportICS(p,t);
+    tl.appendChild(row);
+  });
+  $("#t-add",w).onclick = () => openTimer(p,null);
+
+  // ----- left: next up
+  const next = timers.map((t,i)=>({t,i,s:timerState(t)})).sort((a,b)=> {
+    const ra = a.t.kind==="until" ? a.s.value : (a.t.every ? a.t.every - a.s.value : 99), rb = b.t.kind==="until" ? b.s.value : (b.t.every ? b.t.every - b.s.value : 99); return ra-rb; })[0];
+  $("#hub-next",w).innerHTML = `<div class="h-label">Next up</div>` + (next ? `<div style="margin-top:8px;font-size:18px;font-weight:600">${esc(next.t.label)}</div>
+    <div class="mono small" style="color:${next.s.over?"var(--bad)":"var(--accent)"};margin-top:2px">${next.t.kind==="until" ? (next.s.value>0?`in ${next.s.value} days`:next.s.value===0?"TODAY":`${-next.s.value} days overdue`) : (next.t.every ? (next.s.value>next.t.every?`overdue by ${next.s.value-next.t.every} day(s)`:next.s.value===next.t.every?"due TODAY":`due in ${next.t.every-next.s.value} day(s)`) : `${next.s.value} days since`)}</div>` : `<div class="small muted" style="margin-top:6px">Nothing scheduled.</div>`);
+
+  // ----- right: mini HUD charts from diary
+  const right = $("#hub-right", w);
+  const ents = (p.entries||[]).slice().sort((a,b)=>new Date(a.date)-new Date(b.date));
+  const mini = (key, label, unit, conv) => {
+    const byDay = new Map(); ents.filter(e=>e[key]!=null).forEach(e => { const d = daysBetween(p.started,e.date); const v = +(conv?conv(e[key]):e[key]); const o = byDay.get(d)||{s:0,n:0}; o.s+=v; o.n++; byDay.set(d,o); });
+    const pts = [...byDay.entries()].sort((a,b)=>a[0]-b[0]).map(([d,o])=>({x:d, y:+(o.s/o.n).toFixed(2)}));
+    const c = el(`<div class="glass card mini"><div class="spread"><div class="h-label">${label}</div><span class="mono small accent">${pts.length?pts[pts.length-1].y+unit:"—"}</span></div><div class="mini-plot"></div></div>`);
+    const host = $(".mini-plot",c);
+    if(pts.length<2) host.innerHTML = `<div class="tiny muted" style="padding:14px 0">Log ${2-pts.length} more ${label.toLowerCase()} reading${pts.length?"":"s"} in the Diary to see a trend.</div>`;
+    else { const xs=pts.map(p=>p.x), ys=pts.map(p=>p.y), x0=Math.min(...xs), x1=Math.max(...xs)||1, y0=Math.min(...ys), y1=Math.max(...ys);
+      const X = x => 4 + (x1===x0?0.5:(x-x0)/(x1-x0))*232, Y = y => 50 - (y1===y0?.5:(y-y0)/(y1-y0))*42;
+      const d = pts.map((q,i)=>(i?"L":"M")+X(q.x).toFixed(1)+" "+Y(q.y).toFixed(1)).join(" ");
+      host.innerHTML = `<svg viewBox="0 0 240 56" preserveAspectRatio="none" style="width:100%;height:56px"><path d="${d} L${X(pts[pts.length-1].x)} 56 L${X(pts[0].x)} 56Z" fill="rgba(var(--accent-rgb),.12)"/><path d="${d}" fill="none" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
+        <div class="spread tiny mono muted"><span>D${x0}</span><span>min ${y0} · max ${y1}</span><span>D${x1}</span></div>`; }
+    right.appendChild(c);
+  };
+  mini("height","Height"," "+uLen(), cmTo); mini("ph","pH",""); mini("ec","EC",""); mini("temp","Temperature",uTemp(), cTo); mini("rh","Humidity","%");
+  const last = ents[ents.length-1];
+  right.appendChild(el(`<div class="glass card"><div class="h-label">Last entry</div>${last?`<div class="small" style="margin-top:6px">${fmtDate(last.date)} · <span class="accent">${esc(last.stage||"")}</span></div><div class="tiny muted" style="margin-top:4px">${esc((last.actions||[]).join(", ")||"no actions")}${last.note?" — "+esc(last.note.slice(0,80)):""}</div>`:`<div class="small muted" style="margin-top:6px">No entries yet.</div>`}</div>`));
+
+  // ----- core rings
+  const wrap = $("#hub-svgwrap", w), core = $("#hub-core", w);
+  const W = 600, C = 300, day = Math.max(0, daysBetween(p.started, new Date()));
+  const si = Math.max(0, stages.indexOf(p.stage));
+  const stageDay = p.stageDates && p.stageDates[p.stage] ? Math.max(0, daysBetween(p.stageDates[p.stage], new Date())) : null;
+  const shown = timers.slice(0,5);
+  let svg = `<svg viewBox="0 0 ${W} ${W}" class="hub-svg" xmlns="http://www.w3.org/2000/svg">
+   <defs><filter id="hglow"><feGaussianBlur stdDeviation="3.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+   <radialGradient id="hcore" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="rgba(var(--accent-rgb),.28)"/><stop offset="1" stop-color="rgba(0,0,0,0)"/></radialGradient></defs>
+   <g class="holo">
+     <ellipse cx="${C}" cy="${C+150}" rx="250" ry="62" class="holo-disc" />
+     <ellipse cx="${C}" cy="${C+150}" rx="250" ry="62" class="holo-dash d1" />
+     <ellipse cx="${C}" cy="${C+150}" rx="200" ry="48" class="holo-dots" />
+     <ellipse cx="${C}" cy="${C-150}" rx="190" ry="44" class="holo-dash d2" />
+     <ellipse cx="${C}" cy="${C}" rx="292" ry="292" class="holo-orbit" />
+   </g>`;
+  for(let i=0;i<120;i++){ const a = i/120*Math.PI*2 - Math.PI/2, r1 = 299, r2 = i%10===0?289:294;
+    svg += `<line x1="${C+r1*Math.cos(a)}" y1="${C+r1*Math.sin(a)}" x2="${C+r2*Math.cos(a)}" y2="${C+r2*Math.sin(a)}" stroke="var(--accent)" stroke-opacity="${i%10===0?.55:.18}" stroke-width="1.2"/>`; }
+  // stage ring (interactive)
+  const n = stages.length, gap = .025, SR = 255;
+  stages.forEach((s,i) => { const a0 = i/n*Math.PI*2 - Math.PI/2 + gap, a1 = (i+1)/n*Math.PI*2 - Math.PI/2 - gap, on = i<=si;
+    svg += `<g class="hseg ${i===si?"cur":""}" data-stage="${s}">
+      <path d="${arcD(C,C,SR,a0,a1)}" fill="none" stroke="transparent" stroke-width="34"/>
+      <path d="${arcD(C,C,SR,a0,a1)}" fill="none" stroke="${on?"var(--accent)":"rgba(255,255,255,.13)"}" stroke-width="${i===si?8:on?5:4}" stroke-linecap="round" ${on?'filter="url(#hglow)"':""} class="hseg-arc"/>`;
+    const am = (a0+a1)/2, tr = 275, bottom = Math.sin(am) > 0.2, pa0 = bottom?a1:a0, pa1 = bottom?a0:a1;
+    svg += `<path id="hsp${i}" d="M${C+tr*Math.cos(pa0)} ${C+tr*Math.sin(pa0)} A${tr} ${tr} 0 0 ${bottom?0:1} ${C+tr*Math.cos(pa1)} ${C+tr*Math.sin(pa1)}" fill="none"/>
+      <text fill="${i===si?"var(--accent2)":"var(--dim)"}" font-size="11" font-family="var(--mono)" letter-spacing="2" dominant-baseline="middle" style="pointer-events:none"><textPath href="#hsp${i}" startOffset="50%" text-anchor="middle">${s.toUpperCase()}</textPath></text></g>`; });
+  // timer rings (interactive)
+  shown.forEach((t,i) => { const r = 200 - i*27, s = timerState(t), f = clamp(s.frac,0,1), col = s.over?"var(--bad)":SERIES[i % SERIES.length];
+    svg += `<g class="htimer ${s.over?"over":""}" data-t="${i}">
+      <circle cx="${C}" cy="${C}" r="${r}" fill="none" stroke="transparent" stroke-width="24"/>
+      <circle cx="${C}" cy="${C}" r="${r}" fill="none" stroke="rgba(255,255,255,.06)" stroke-width="12"/>
+      ${f>0?`<path d="${arcD(C,C,r,-Math.PI/2,-Math.PI/2+Math.max(.02,f)*Math.PI*2*.9999)}" fill="none" stroke="${col}" stroke-width="12" stroke-linecap="round" filter="url(#hglow)" class="htimer-arc"/>`:""}
+      <text x="${C-10}" y="${C-r}" text-anchor="end" dominant-baseline="middle" fill="var(--text)" font-size="10.5" font-family="var(--mono)" letter-spacing="1" style="pointer-events:none;paint-order:stroke" stroke="rgba(0,0,0,.7)" stroke-width="3">${esc(t.label.toUpperCase())} · ${Math.abs(s.value)}D</text></g>`; });
+  const cr = Math.max(56, 200 - shown.length*27 - 12);
+  svg += `<g class="hcore-btn" id="hcore-btn"><circle cx="${C}" cy="${C}" r="${cr}" fill="url(#hcore)" stroke="var(--accent)" stroke-opacity=".45"/>
+     <circle cx="${C}" cy="${C}" r="${cr-8}" fill="rgba(0,0,0,.35)" stroke="var(--accent)" stroke-opacity=".15" stroke-dasharray="2 6"/>
+     <text x="${C}" y="${C-cr*0.42}" text-anchor="middle" fill="var(--dim)" font-size="11" font-family="var(--mono)" letter-spacing="3">DAY</text>
+     <text x="${C}" y="${C+cr*0.18}" text-anchor="middle" fill="var(--accent)" font-size="${Math.min(56,cr*0.75)}" font-family="var(--mono)" filter="url(#hglow)">${day}</text>
+     <text x="${C}" y="${C+cr*0.5}" text-anchor="middle" fill="var(--dim)" font-size="10" font-family="var(--mono)" letter-spacing="2">${(p.stage||"").toUpperCase()}${stageDay!=null?" · D"+stageDay:""}</text>
+     <text x="${C}" y="${C+cr*0.72}" text-anchor="middle" fill="var(--accent2)" font-size="9" font-family="var(--mono)" letter-spacing="2" opacity=".8">TAP TO LOG</text></g></svg>`;
+  wrap.innerHTML = svg;
+  $("#hub-legend",w).innerHTML = shown.length ? shown.map((t,i)=>{ const s = timerState(t), col = s.over?"var(--bad)":SERIES[i%SERIES.length]; return `<span class="lg"><span class="dot" style="color:${col};background:${col}"></span>${esc(t.label)}</span>`; }).join("") + (timers.length>5?`<span class="tiny muted">+${timers.length-5} more in list</span>`:"") : `<span class="tiny muted">Add a timer to see rings</span>`;
+
+  // ----- interactions
+  const pop = (html, cls) => { const old = $(".hub-pop", core); old && old.remove(); const d = el(`<div class="glass bracket hub-pop ${cls||""}">${html}</div>`); core.appendChild(d); sfx.open(); return d; };
+  function openTimerPop(t, i){
+    const s = timerState(t), col = s.over?"var(--bad)":SERIES[i % SERIES.length];
+    const d = pop(`<div class="spread"><div class="h-label" style="color:${col}">● ${t.kind==="since"?"Days since":"Countdown"}</div><button class="icon-btn" data-x style="width:28px;height:28px;font-size:12px">✕</button></div>
+      <div style="font-size:20px;font-weight:600;margin-top:4px">${esc(t.label)}</div>
+      <div class="mono" style="font-size:34px;color:${col};line-height:1.2">${Math.abs(s.value)}<span class="small muted"> ${s.unit}</span></div>
+      <div class="tiny muted">${t.kind==="since" ? (t.every?`Target: every ${t.every} days${s.over?" — <b style='color:var(--bad)'>overdue</b>":""}`:"No target set") : esc(fmtDate(t.date))}</div>
+      <div class="row" style="margin-top:12px">${t.kind==="since"?`<button class="btn primary" data-done>✓ Done now</button>`:`<button class="btn" data-ics>📅 Add to calendar</button>`}<button class="btn ghost" data-edit>✎ Edit</button></div>`);
+    $("[data-x]",d).onclick = () => d.remove();
+    const dn = $("[data-done]",d); if(dn) dn.onclick = () => logActions(p,[t.action||t.label.toLowerCase()],"",t);
+    const ic = $("[data-ics]",d); if(ic) ic.onclick = () => exportICS(p,t);
+    $("[data-edit]",d).onclick = () => openTimer(p,t);
+  }
+  $$(".htimer", wrap).forEach(g => {
+    g.onclick = e => { e.stopPropagation(); openTimerPop(shown[+g.dataset.t], +g.dataset.t); };
+    g.onmouseenter = () => { g.classList.add("hover"); sfx.hover(); }; g.onmouseleave = () => g.classList.remove("hover");
+  });
+  $$(".hseg", wrap).forEach(g => {
+    g.onmouseenter = () => { g.classList.add("hover"); sfx.hover(); }; g.onmouseleave = () => g.classList.remove("hover");
+    g.onclick = e => { e.stopPropagation(); const s = g.dataset.stage; if(s===p.stage) return toast("Already in " + s);
+      const d = pop(`<div class="h-label">Change stage</div><div style="font-size:18px;margin:6px 0">Move to <b class="accent">${s.toUpperCase()}</b>?</div>
+        <div class="tiny muted">Day ${day} of the project. The stage's start date is recorded for comparisons.</div>
+        <div class="row" style="margin-top:12px"><button class="btn primary" data-y>Move</button><button class="btn ghost" data-n>Cancel</button></div>`);
+      $("[data-n]",d).onclick = () => d.remove();
+      $("[data-y]",d).onclick = () => { p.stage = s; p.stageDates = p.stageDates||{}; p.stageDates[s] = p.stageDates[s] || new Date().toISOString(); p.updated = Date.now(); save(); sfx.ok(); toast("Stage → "+s); render(); }; };
+  });
+  // radial quick log
+  $("#hcore-btn", wrap).onclick = e => { e.stopPropagation();
+    const old = $(".hub-radial", core); if(old){ old.remove(); return; }
+    const sel = new Set();
+    const R = el(`<div class="hub-radial"></div>`);
+    const N = ACTIONS.length;
+    ACTIONS.forEach((a,i) => { const ang = i/N*Math.PI*2 - Math.PI/2, rx = 50 + Math.cos(ang)*34, ry = 50 + Math.sin(ang)*34;
+      const b = el(`<button class="chip rad-chip" style="left:${rx}%;top:${ry}%">${a}</button>`);
+      b.onclick = ev => { ev.stopPropagation(); b.classList.toggle("on"); sfx.toggle(b.classList.contains("on")); b.classList.contains("on")?sel.add(a):sel.delete(a); go.textContent = sel.size?`LOG ${sel.size}`:"LOG"; };
+      R.appendChild(b); });
+    const go = el(`<button class="rad-go">LOG</button>`);
+    go.onclick = ev => { ev.stopPropagation(); if(!sel.size){ sfx.warn(); return toast("Tap the actions you did"); } logActions(p,[...sel],""); };
+    const full = el(`<button class="btn sm rad-full">Full entry…</button>`); full.onclick = ev => { ev.stopPropagation(); openEntry(p,null); };
+    const x = el(`<button class="icon-btn rad-x">✕</button>`); x.onclick = ev => { ev.stopPropagation(); R.remove(); sfx.close(); };
+    R.append(go, full, x); $(".hub-svg-wrap", core).appendChild(R); sfx.open();
+  };
+  // help
+  const help = () => { const d = pop(`<div class="h-label">How the Hub works</div>
+    <div class="small" style="line-height:1.7;margin-top:8px">
+    <b class="accent">Center</b> — day of the project + current stage. <b>Tap it</b> to quick-log what you did (watered, fed…).<br>
+    <b class="accent">Outer ring</b> — stages. <b>Tap a stage</b> to move the project to it.<br>
+    <b class="accent">Colored rings</b> — your timers, filling as days pass. <b>Tap a ring</b> for details and <b>✓ Done</b>. <span style="color:var(--bad)">Red pulsing</span> = overdue.<br>
+    <b>Days since</b> timers count up and reset when you log their action. <b>Countdowns</b> count down to a date (📅 adds it to your calendar).<br>
+    <b class="accent">Side panels</b> — your timers list, what's next, and live mini-charts from your diary.</div>
+    <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn sm primary" data-ok>Got it</button></div>`, "wide");
+    $("[data-ok]",d).onclick = () => { d.remove(); S.settings.hubHintSeen = true; save(); sfx.ok(); }; };
+  $("#hub-help",w).onclick = help;
+  if(!S.settings.hubHintSeen) setTimeout(help, 300);
+}
+function arcD(cx,cy,r,a0,a1){ const x0=cx+r*Math.cos(a0), y0=cy+r*Math.sin(a0), x1=cx+r*Math.cos(a1), y1=cy+r*Math.sin(a1), large = (a1-a0) > Math.PI ? 1:0;
+  return `M${x0.toFixed(2)} ${y0.toFixed(2)} A${r} ${r} 0 ${large} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`; }
+
+/* ============================ SHARED STRAIN FILTERS ============================ */
+function netDefaults(p){ return Object.assign({trait:"species", size:"offspring", dom:{"indica-dom":1,"sativa-dom":1,hybrid:1,ruderalis:1,none:1}, chemo:{I:1,II:1,III:1,IV:1,none:1}, trig:{photoperiod:1,autoflower:1,fast_version:1,none:1}, thcMin:0, src:p.includeLibrary?"all":"user", pcOnly:false, ghosts:true, labels:true}, p.netFilters||{}); }
+function strainVisible(s, f){
+  if(f.src!=="all" && s.source!==f.src) return false;
+  if(f.pcOnly && !get(s,"user_fields.potential_crossing")) return false;
+  if(!f.dom[dominance(s)||"none"]) return false;
+  if(!f.chemo[get(s,"chemotype.type")||"none"]) return false;
+  if(!f.trig[get(s,"growth.flowering_trigger")||"none"]) return false;
+  if(f.thcMin>0){ const t = get(s,"chemotype.thc_pct")||{}; const v = t.avg??t.max??t.min; if(v==null || v < f.thcMin) return false; }
+  return true;
+}
+const midR = o => !o ? null : (o.avg!=null ? o.avg : (o.min!=null && o.max!=null ? (o.min+o.max)/2 : (o.min ?? o.max ?? null)));
+function offspringCounts(){ const m = new Map(); S.strains.forEach(s => [get(s,"lineage.mother.name"),get(s,"lineage.father.name"),...(get(s,"lineage.extra_parents")||[])].filter(Boolean).forEach(pn => { const k = norm(pn); m.set(k,(m.get(k)||0)+1); })); return m; }
+let _kids = null;
+const NUMF = [
+  ["thc","THC %", s=>midR(get(s,"chemotype.thc_pct")), 30],
+  ["cbd","CBD %", s=>midR(get(s,"chemotype.cbd_pct")), 20],
+  ["flower","Flowering (weeks)", s=>midR(get(s,"growth.flowering_weeks")), 16],
+  ["height","Height indoor (cm)", s=>midR(get(s,"growth.height_indoor_cm")), 250],
+  ["yield","Yield indoor (g/m²)", s=>midR(get(s,"growth.yield_indoor_g_per_m2")), 700],
+  ["yieldo","Yield outdoor (g/plant)", s=>midR(get(s,"growth.yield_outdoor_g_per_plant")), 1500],
+  ["mold","Mold resistance (1–5)", s=>get(s,"resistance.mold_bud_rot_1to5"), 5],
+  ["stab","Stability (1–5)", s=>get(s,"breeding_profile.stability_1to5"), 5],
+  ["indica","Indica %", s=>get(s,"street_profile.species_mix.indica"), 100],
+  ["sativa","Sativa %", s=>get(s,"street_profile.species_mix.sativa"), 100],
+  ["kids","Offspring (count)", s=>(_kids||(_kids=offspringCounts())).get(norm(sName(s)))||0, 10]
+];
+const nf = k => NUMF.find(x=>x[0]===k);
+
+/* ============================ GRAPH HELPERS ============================ */
+function gTip(host){ let t = $(".gtip", host); if(!t){ t = el(`<div class="gtip glass"></div>`); host.appendChild(t); } return t; }
+function showTip(host, html, x, y){ const t = gTip(host); t.innerHTML = html; t.style.display = "block"; const r = host.getBoundingClientRect();
+  t.style.left = clamp(x+14, 4, r.width - t.offsetWidth - 4) + "px"; t.style.top = clamp(y-10, 4, r.height - t.offsetHeight - 4) + "px"; }
+function hideTip(host){ const t = $(".gtip", host); if(t) t.style.display = "none"; }
+function legendHTML(items){ return `<div class="g-legend">${items.map(([n,c])=>`<span class="lg"><span class="dot" style="color:${c};background:${c}"></span>${esc(n)}</span>`).join("")}</div>`; }
+function niceTicks(lo, hi, n=5){ if(lo===hi){ lo-=1; hi+=1; } const span = hi-lo, step0 = span/n, mag = Math.pow(10,Math.floor(Math.log10(step0))), r = step0/mag;
+  const step = (r<1.5?1:r<3?2:r<7?5:10)*mag, a = Math.floor(lo/step)*step, b = Math.ceil(hi/step)*step, out=[]; for(let v=a; v<=b+step/2; v+=step) out.push(+v.toFixed(6)); return out; }
+/* line chart with crosshair tooltip. series: [{name,color,pts:[{x,y}], bars?:bool}] */
+function lineChart(host, {series, xLabel, yLabel, xFmt=v=>v, yFmt=v=>v, height=300, area=false}){
+  const W = 800, H = height, m = {l:56, r:16, t:14, b:38};
+  const all = series.flatMap(s=>s.pts); if(!all.length){ host.innerHTML = `<div class="empty small">No data yet.</div>`; return; }
+  const xs = all.map(p=>p.x), ys = all.map(p=>p.y);
+  const hasBars = series.some(s=>s.bars); const xt = niceTicks(Math.min(...xs), Math.max(...xs)), yt = niceTicks(hasBars?0:Math.min(...ys), Math.max(...ys));
+  const yLo = yt[0];
+  const X = v => m.l + (v-xt[0])/((xt[xt.length-1]-xt[0])||1)*(W-m.l-m.r), Y = v => H-m.b - (v-yLo)/((yt[yt.length-1]-yLo)||1)*(H-m.t-m.b);
+  let g = `<svg viewBox="0 0 ${W} ${H}" class="g-svg">`;
+  yt.forEach(v => g += `<line x1="${m.l}" x2="${W-m.r}" y1="${Y(v)}" y2="${Y(v)}" class="g-grid"/><text x="${m.l-8}" y="${Y(v)}" class="g-ax" text-anchor="end" dominant-baseline="middle">${yFmt(v)}</text>`);
+  xt.forEach(v => g += `<text x="${X(v)}" y="${H-m.b+18}" class="g-ax" text-anchor="middle">${xFmt(v)}</text>`);
+  g += `<text x="${(W+m.l)/2}" y="${H-4}" class="g-axl" text-anchor="middle">${esc(xLabel||"")}</text><text x="12" y="${(H-m.b+m.t)/2}" class="g-axl" text-anchor="middle" transform="rotate(-90 12 ${(H-m.b+m.t)/2})">${esc(yLabel||"")}</text>`;
+  series.forEach(s => { const pts = s.pts.slice().sort((a,b)=>a.x-b.x);
+    if(s.bars){ const bw = Math.max(4, Math.min(26, (W-m.l-m.r)/Math.max(8,pts.length*1.6))); pts.forEach(p => { const y0 = Y(0), y1 = Y(p.y); g += `<path d="M${X(p.x)-bw/2} ${y0} V${y1+4} q0 -4 4 -4 h${bw-8} q4 0 4 4 V${y0}Z" fill="${s.color}" opacity=".85"/>`; }); return; }
+    const d = pts.map((p,i)=>(i?"L":"M")+X(p.x).toFixed(1)+" "+Y(p.y).toFixed(1)).join(" ");
+    if(area && pts.length>1) g += `<path d="${d} L${X(pts[pts.length-1].x)} ${H-m.b} L${X(pts[0].x)} ${H-m.b}Z" fill="${s.color}" opacity=".12"/>`;
+    g += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2" style="filter:drop-shadow(0 0 4px ${s.color})"/>`;
+    pts.forEach(p => g += `<circle cx="${X(p.x)}" cy="${Y(p.y)}" r="4" fill="${s.color}" stroke="#0a1014" stroke-width="2"/>`); });
+  g += `<line class="g-cross" x1="0" x2="0" y1="${m.t}" y2="${H-m.b}" style="display:none"/><rect x="${m.l}" y="${m.t}" width="${W-m.l-m.r}" height="${H-m.t-m.b}" fill="transparent" class="g-hit"/></svg>`;
+  host.innerHTML = (series.length>1?legendHTML(series.map(s=>[s.name,s.color])):"") + `<div class="g-plot">${g}</div>`;
+  const plot = $(".g-plot",host), svgEl = $("svg",plot), cross = $(".g-cross",plot);
+  $(".g-hit",plot).addEventListener("pointermove", e => { const r = svgEl.getBoundingClientRect(), sx = (e.clientX-r.left)/r.width*W;
+    const xv = xt[0] + (sx-m.l)/(W-m.l-m.r)*(xt[xt.length-1]-xt[0]);
+    let best = null; series.forEach(s => s.pts.forEach(p => { const d = Math.abs(p.x-xv); if(!best || d<best.d) best = {d, x:p.x}; }));
+    if(!best) return; cross.style.display = ""; cross.setAttribute("x1",X(best.x)); cross.setAttribute("x2",X(best.x));
+    const rows = series.map(s => { const p = s.pts.find(q=>q.x===best.x); return p?`<div><span class="dot" style="display:inline-block;color:${s.color};background:${s.color};width:8px;height:8px"></span> ${esc(s.name)}: <b>${yFmt(p.y)}</b></div>`:""; }).join("");
+    showTip(plot, `<div class="tiny mono muted">${esc(xLabel||"")} ${xFmt(best.x)}</div>${rows}`, e.clientX-plot.getBoundingClientRect().left, e.clientY-plot.getBoundingClientRect().top); });
+  $(".g-hit",plot).addEventListener("pointerleave", () => { cross.style.display = "none"; hideTip(plot); });
+}
+
+/* ============================ GRAPHS TAB ============================ */
+const GRAPHS = [
+  ["radar","Trait radar","strain"],["triangle","Triangle","strain"],["scatter","Scatter","strain"],["map","Origin map","strain"],["terps","Terpene wheel","strain"],["terrain","Particle terrain","strain"],
+  ["growth","Growth curve","grow"],["feed","Feed & water","grow"],["climate","Climate","grow"],["timeline","Timeline","grow"],["compare","Grow vs grow","grow"]
+];
+let GRAPH_RAF = null;
+function stopGraphs(){ if(GRAPH_RAF){ cancelAnimationFrame(GRAPH_RAF); GRAPH_RAF = null; } }
+function renderGraphs(body, p){
+  stopGraphs(); _kids = null;
+  const cur = p.graphSel || (p.mode==="grow" && (p.entries||[]).length ? "growth" : "radar");
+  const w = el(`<div>
+    <div class="glass card g-picker">
+      <div class="row"><span class="h-label" style="min-width:64px">Strains</span><div class="chips">${GRAPHS.filter(g=>g[2]==="strain").map(([k,l])=>`<span class="chip ${k===cur?"on":""}" data-g="${k}">${l}</span>`).join("")}</div></div>
+      <div class="row" style="margin-top:8px"><span class="h-label" style="min-width:64px">Grow</span><div class="chips">${GRAPHS.filter(g=>g[2]==="grow").map(([k,l])=>`<span class="chip ${k===cur?"on":""}" data-g="${k}">${l}</span>`).join("")}</div></div>
+    </div>
+    <div class="glass bracket card g-stage" id="g-stage"></div></div>`);
+  body.appendChild(w);
+  $$("[data-g]",w).forEach(c => c.onclick = () => { p.graphSel = c.dataset.g; save(); $$("[data-g]",w).forEach(x=>x.classList.toggle("on", x===c)); draw(); });
+  const stage = $("#g-stage",w);
+  function draw(){ stopGraphs(); stage.innerHTML = ""; const k = p.graphSel || cur; const f = netDefaults(p);
+    const strains = S.strains.filter(s => strainVisible(s,f));
+    const head = (title, sub) => stage.appendChild(el(`<div class="spread" style="margin-bottom:10px"><div><div class="h-label">${GRAPHS.find(g=>g[0]===k)[2]==="strain"?"Strain graph":"Grow graph"}</div><h3 style="margin-top:3px">${title}</h3>${sub?`<div class="tiny muted" style="margin-top:3px">${sub}</div>`:""}</div>
+      ${GRAPHS.find(g=>g[0]===k)[2]==="strain"?`<div class="tiny muted mono" style="text-align:right">${strains.length} STRAINS SHOWN<br>filters from the Network tab apply</div>`:""}</div>`));
+    ({radar:gRadar, triangle:gTriangle, scatter:gScatter, map:gMap, terps:gTerps, terrain:gTerrain, growth:gGrowth, feed:gFeed, climate:gClimate, timeline:gTimeline, compare:gCompare}[k])(stage, p, strains, head);
+  }
+  draw();
+}
+const noData = (host, msg) => host.appendChild(el(`<div class="empty small" style="padding:30px 10px">${msg}</div>`));
+const LIB_NOTE = "Most starter-library strains don't have numbers yet — the researched library (Phase 2) fills these in. Strains you add or import with your AI show up right away.";
+
+/* ---------- 1. Trait radar ---------- */
+function gRadar(host, p, strains, head){
+  head("Trait radar", "Compare up to 4 strains. Each axis is scaled 0 → typical max. Missing values sit at the center and are marked “no data”.");
+  const axes = ["thc","cbd","yield","flower","height","mold","stab"].map(nf);
+  p.radarSel = (p.radarSel||[]).filter(id => strainById(id));
+  if(!p.radarSel.length) p.radarSel = strains.slice().sort((a,b)=>axes.filter(x=>x[2](b)!=null).length - axes.filter(x=>x[2](a)!=null).length).slice(0,3).map(s=>s.id);
+  const opts = strains.slice().sort((a,b)=>sName(a).localeCompare(sName(b)));
+  const ctl = el(`<div class="row" style="margin-bottom:10px">${[0,1,2,3].map(i=>`<select data-i="${i}" style="width:auto;max-width:200px"><option value="">— strain ${i+1} —</option>${opts.map(s=>`<option value="${s.id}" ${p.radarSel[i]===s.id?"selected":""}>${esc(sName(s))}</option>`).join("")}</select>`).join("")}</div>`);
+  host.appendChild(ctl);
+  $$("select",ctl).forEach(sel => sel.onchange = () => { p.radarSel[+sel.dataset.i] = sel.value || null; p.radarSel = p.radarSel.filter(Boolean); save(); host.innerHTML=""; gRadar(host,p,strains,head); });
+  const chosen = p.radarSel.map(strainById).filter(Boolean);
+  if(!chosen.length) return noData(host, "Pick strains above.");
+  const W = 560, C = W/2, R = 200, n = axes.length;
+  const pt = (i, f) => { const a = i/n*Math.PI*2 - Math.PI/2; return [C + Math.cos(a)*R*f, C + Math.sin(a)*R*f]; };
+  let g = `<svg viewBox="0 0 ${W} ${W}" class="g-svg" style="max-width:560px;margin:0 auto;display:block">`;
+  [.25,.5,.75,1].forEach(f => g += `<polygon points="${axes.map((_,i)=>pt(i,f).join(",")).join(" ")}" class="g-grid" fill="none"/>`);
+  axes.forEach((a,i) => { const [x,y] = pt(i,1), [lx,ly] = pt(i,1.16); g += `<line x1="${C}" y1="${C}" x2="${x}" y2="${y}" class="g-grid"/><text x="${lx}" y="${ly}" class="g-ax" text-anchor="middle" dominant-baseline="middle">${a[1].replace(/ \(.*\)/,"")}</text>`; });
+  chosen.forEach((s,si) => { const col = SERIES[si];
+    const vals = axes.map(a => { const v = a[2](s); return v==null?null:clamp(v/a[3],0,1); });
+    g += `<polygon points="${vals.map((v,i)=>pt(i,v??0).join(",")).join(" ")}" fill="${col}" fill-opacity=".16" stroke="${col}" stroke-width="2" style="filter:drop-shadow(0 0 5px ${col})"/>`;
+    vals.forEach((v,i) => { const [x,y] = pt(i,v??0); g += v==null ? "" : `<circle cx="${x}" cy="${y}" r="5" fill="${col}" stroke="#0a1014" stroke-width="2" class="g-dot" data-tip="${esc(sName(s))} · ${axes[i][1]}: ${axes[i][2](s)}"/>`; });
+  });
+  g += `</svg>`;
+  const plot = el(`<div class="g-plot">${legendHTML(chosen.map((s,i)=>[sName(s),SERIES[i]]))}${g}</div>`); host.appendChild(plot);
+  const missing = chosen.map(s=>[s, axes.filter(a=>a[2](s)==null).map(a=>a[1].replace(/ \(.*\)/,""))]).filter(x=>x[1].length);
+  if(missing.length) host.appendChild(el(`<div class="tiny muted" style="margin-top:8px">${missing.map(([s,m])=>`<b>${esc(sName(s))}</b> — no data: ${m.join(", ")}`).join("<br>")}<br>${LIB_NOTE}</div>`));
+  dotTips(plot);
+}
+function dotTips(plot, onClick){
+  $$(".g-dot", plot).forEach(d => { d.addEventListener("pointerenter", e => { const r = plot.getBoundingClientRect(); showTip(plot, esc(d.dataset.tip), e.clientX-r.left, e.clientY-r.top); d.classList.add("hot"); });
+    d.addEventListener("pointerleave", () => { hideTip(plot); d.classList.remove("hot"); });
+    if(onClick && d.dataset.id) d.addEventListener("click", () => onClick(d.dataset.id)); });
+}
+
+/* ---------- 2. Triangle (ternary) ---------- */
+function gTriangle(host, p, strains, head){
+  const mode = p.triMode || "street";
+  head("Triangle chart", mode==="street" ? "Where each strain sits between indica, sativa and ruderalis (street / plant-shape label). Bubble size = offspring." : "Chemotype: share of THC vs CBD vs CBG from lab-style numbers. Bubble size = offspring.");
+  const ctl = el(`<div class="chips" style="margin-bottom:10px"><span class="chip ${mode==="street"?"on":""}" data-m="street">Street · Indica / Sativa / Ruderalis</span><span class="chip ${mode==="chemo"?"on":""}" data-m="chemo">Chemotype · THC / CBD / CBG</span></div>`);
+  host.appendChild(ctl); $$("[data-m]",ctl).forEach(c => c.onclick = () => { p.triMode = c.dataset.m; save(); host.innerHTML=""; gTriangle(host,p,strains,head); });
+  const kids = offspringCounts();
+  const corners = mode==="street" ? ["Indica","Sativa","Ruderalis"] : ["THC","CBD","CBG"];
+  const vals = s => mode==="street" ? [get(s,"street_profile.species_mix.indica"),get(s,"street_profile.species_mix.sativa"),get(s,"street_profile.species_mix.ruderalis")]
+    : [midR(get(s,"chemotype.thc_pct")), midR(get(s,"chemotype.cbd_pct")), midR(get(s,"chemotype.cbg_pct"))];
+  const data = strains.map(s => ({s, v: vals(s).map(x=>x||0)})).filter(d => d.v.reduce((a,b)=>a+b,0) > 0);
+  if(!data.length) return noData(host, mode==="street" ? "No strains with an indica/sativa/ruderalis mix yet." : "No strains with THC/CBD/CBG numbers yet. " + LIB_NOTE);
+  const W = 640, H = 580, A = [70,80], B = [570,80], Cc = [320,520];
+  const P = v => { const t = v[0]+v[1]+v[2]; return [ (v[0]*A[0]+v[1]*B[0]+v[2]*Cc[0])/t, (v[0]*A[1]+v[1]*B[1]+v[2]*Cc[1])/t ]; };
+  let g = `<svg viewBox="0 0 ${W} ${H}" class="g-svg" style="max-width:640px;margin:0 auto;display:block"><polygon points="${[A,B,Cc].map(q=>q.join(",")).join(" ")}" fill="rgba(var(--accent-rgb),.05)" stroke="rgba(var(--accent-rgb),.5)"/>`;
+  [.25,.5,.75].forEach(f => { const L = (u,v,t) => [u[0]+(v[0]-u[0])*t, u[1]+(v[1]-u[1])*t];
+    [[A,B,Cc],[B,Cc,A],[Cc,A,B]].forEach(([u,v,w2]) => { const p1 = L(u,v,f), p2 = L(u,w2,f); g += `<line x1="${p1[0]}" y1="${p1[1]}" x2="${p2[0]}" y2="${p2[1]}" class="g-grid"/>`; }); });
+  g += `<text x="${A[0]-14}" y="${A[1]-30}" class="g-axl" text-anchor="start">▲ ${corners[0].toUpperCase()}</text><text x="${B[0]+14}" y="${B[1]-30}" class="g-axl" text-anchor="end">${corners[1].toUpperCase()} ▲</text><text x="${Cc[0]}" y="${Cc[1]+30}" class="g-axl" text-anchor="middle">▼ ${corners[2].toUpperCase()}</text>`;
+  data.sort((a,b)=>(kids.get(norm(sName(b)))||0)-(kids.get(norm(sName(a)))||0)).forEach(d => {
+    let [x,y] = P(d.v); const h = hashHue(sName(d.s)); x += Math.cos(h)*6; y += Math.sin(h)*6;
+    const r = 6 + Math.sqrt(kids.get(norm(sName(d.s)))||0)*4, col = mode==="street" ? speciesColor(d.s) : (CHEMO[get(d.s,"chemotype.type")]||"#8aa");
+    const t = d.v.reduce((a,b)=>a+b,0);
+    g += `<circle cx="${x}" cy="${y}" r="${r}" fill="${col}" fill-opacity=".85" stroke="#0a1014" stroke-width="2" class="g-dot" data-id="${d.s.id}" data-tip="${esc(sName(d.s))} — ${corners.map((c,i)=>c+" "+Math.round(d.v[i]/t*100)+"%").join(" · ")}" style="cursor:pointer"/>`;
+  });
+  g += `</svg>`;
+  const plot = el(`<div class="g-plot">${g}</div>`); host.appendChild(plot);
+  dotTips(plot, id => openStrain(strainById(id)));
+  host.appendChild(el(`<div class="tiny muted" style="margin-top:6px">Tap a bubble to open the strain. ${mode==="street"?"Corners = 100% of that type; the center = an even three-way mix.":""}</div>`));
+}
+
+/* ---------- 3. Scatter ---------- */
+function gScatter(host, p, strains, head){
+  head("Scatter plot", "Pick any two traits. Each dot is a strain (color = species mix). Tap a dot to open it.");
+  const sx = p.scX || "thc", sy = p.scY || "flower";
+  const ctl = el(`<div class="row" style="margin-bottom:10px"><label class="f">X axis<select id="sc-x">${NUMF.map(f=>`<option value="${f[0]}" ${f[0]===sx?"selected":""}>${f[1]}</option>`).join("")}</select></label>
+    <label class="f">Y axis<select id="sc-y">${NUMF.map(f=>`<option value="${f[0]}" ${f[0]===sy?"selected":""}>${f[1]}</option>`).join("")}</select></label></div>`);
+  host.appendChild(ctl);
+  const redo = () => { p.scX = $("#sc-x",ctl).value; p.scY = $("#sc-y",ctl).value; save(); host.innerHTML=""; gScatter(host,p,strains,head); };
+  $("#sc-x",ctl).onchange = redo; $("#sc-y",ctl).onchange = redo;
+  const fx = nf(sx), fy = nf(sy);
+  const pts = strains.map(s => ({s, x: fx[2](s), y: fy[2](s)})).filter(d => d.x!=null && d.y!=null);
+  if(!pts.length) return noData(host, `No strains have both <b>${fx[1]}</b> and <b>${fy[1]}</b> yet. ${LIB_NOTE}<br><br>Tip: try X = Indica %, Y = Offspring — those work with the starter library.`);
+  const W = 800, H = 420, m = {l:56,r:20,t:14,b:44};
+  const xt = niceTicks(Math.min(...pts.map(d=>d.x)), Math.max(...pts.map(d=>d.x))), yt = niceTicks(Math.min(...pts.map(d=>d.y)), Math.max(...pts.map(d=>d.y)));
+  const X = v => m.l + (v-xt[0])/((xt[xt.length-1]-xt[0])||1)*(W-m.l-m.r), Y = v => H-m.b - (v-yt[0])/((yt[yt.length-1]-yt[0])||1)*(H-m.t-m.b);
+  let g = `<svg viewBox="0 0 ${W} ${H}" class="g-svg">`;
+  yt.forEach(v => g += `<line x1="${m.l}" x2="${W-m.r}" y1="${Y(v)}" y2="${Y(v)}" class="g-grid"/><text x="${m.l-8}" y="${Y(v)}" class="g-ax" text-anchor="end" dominant-baseline="middle">${v}</text>`);
+  xt.forEach(v => g += `<line y1="${m.t}" y2="${H-m.b}" x1="${X(v)}" x2="${X(v)}" class="g-grid"/><text x="${X(v)}" y="${H-m.b+18}" class="g-ax" text-anchor="middle">${v}</text>`);
+  g += `<text x="${(W+m.l)/2}" y="${H-6}" class="g-axl" text-anchor="middle">${fx[1]}</text><text x="12" y="${(H-m.b+m.t)/2}" class="g-axl" text-anchor="middle" transform="rotate(-90 12 ${(H-m.b+m.t)/2})">${fy[1]}</text>`;
+  pts.forEach(d => { const h = hashHue(sName(d.s)); const jx = Math.cos(h)*3, jy = Math.sin(h)*3; const col = speciesColor(d.s);
+    g += `<circle cx="${X(d.x)+jx}" cy="${Y(d.y)+jy}" r="6" fill="${col}" stroke="#0a1014" stroke-width="2" class="g-dot" data-id="${d.s.id}" data-tip="${esc(sName(d.s))} — ${fx[1]}: ${d.x} · ${fy[1]}: ${d.y}" style="cursor:pointer;filter:drop-shadow(0 0 4px ${col})"/>`; });
+  g += `</svg>`;
+  const plot = el(`<div class="g-plot">${g}</div>`); host.appendChild(plot); dotTips(plot, id => openStrain(strainById(id)));
+  host.appendChild(el(`<div class="tiny muted" style="margin-top:6px">${pts.length} of ${strains.length} strains have both values.</div>`));
+}
+
+/* ---------- 4. Origin map ---------- */
+function gMap(host, p, strains, head){
+  head("Origin map", "Where strains and their landrace ancestors come from. Lines show parent → child moves (toggle below). Tap a point to open the strain.");
+  const showLines = p.mapLines !== false;
+  const ctl = el(`<label class="row small" style="margin-bottom:10px"><label class="switch"><input type="checkbox" id="mp-l" ${showLines?"checked":""}><span></span></label>Show lineage lines</label>`);
+  host.appendChild(ctl); $("#mp-l",ctl).onchange = e => { p.mapLines = e.target.checked; save(); host.innerHTML=""; gMap(host,p,strains,head); };
+  const W = 960, H = 470, X = lon => (lon+180)/360*W, Y = lat => (82-lat)/142*H;
+  const pts = strains.filter(s => get(s,"origin.map_point.lat")!=null && get(s,"origin.map_point.lon")!=null);
+  let g = `<svg viewBox="0 0 ${W} ${H}" class="g-svg">`;
+  (window.BBG_WORLD_DOTS||[]).forEach(([lo,la]) => g += `<circle cx="${X(lo).toFixed(1)}" cy="${Y(la).toFixed(1)}" r="1.9" fill="rgba(var(--accent-rgb),.22)"/>`);
+  if(showLines){ const byName = new Map(pts.map(s=>[norm(sName(s)),s]));
+    pts.forEach(s => [get(s,"lineage.mother.name"),get(s,"lineage.father.name"),...(get(s,"lineage.extra_parents")||[])].filter(Boolean).forEach(pn => { const ps = byName.get(norm(pn)); if(!ps) return;
+      const x1 = X(get(ps,"origin.map_point.lon")), y1 = Y(get(ps,"origin.map_point.lat")), x2 = X(get(s,"origin.map_point.lon")), y2 = Y(get(s,"origin.map_point.lat"));
+      if(Math.hypot(x2-x1,y2-y1)<4) return; const mx = (x1+x2)/2, my = (y1+y2)/2 - Math.hypot(x2-x1,y2-y1)*.25;
+      g += `<path d="M${x1} ${y1} Q${mx} ${my} ${x2} ${y2}" fill="none" stroke="rgba(var(--accent-rgb),.35)" stroke-width="1.2" class="map-arc"/>`; })); }
+  const groups = new Map(); pts.forEach(s => { const k = Math.round(get(s,"origin.map_point.lat")*2)/2+","+Math.round(get(s,"origin.map_point.lon")*2)/2; if(!groups.has(k)) groups.set(k,[]); groups.get(k).push(s); });
+  groups.forEach(list => { const s0 = list[0], x = X(get(s0,"origin.map_point.lon")), y = Y(get(s0,"origin.map_point.lat")), r = 4 + Math.sqrt(list.length)*2.6;
+    g += `<circle cx="${x}" cy="${y}" r="${r+6}" fill="var(--accent)" opacity=".15" class="map-pulse"/><circle cx="${x}" cy="${y}" r="${r}" fill="var(--accent)" stroke="#0a1014" stroke-width="2" class="g-dot" data-id="${s0.id}" style="cursor:pointer;filter:drop-shadow(0 0 6px var(--accent))" data-tip="${esc(get(s0,"origin.geographic_region")||"")}: ${esc(list.map(sName).join(", "))}"/>`; });
+  g += `</svg>`;
+  const plot = el(`<div class="g-plot">${g}</div>`); host.appendChild(plot); dotTips(plot, id => openStrain(strainById(id)));
+  if(!pts.length) noData(host, "No strains have an origin location yet.");
+  else host.appendChild(el(`<div class="tiny muted" style="margin-top:6px">${pts.length} of ${strains.length} strains have an origin point. Bigger points = more strains from that spot.</div>`));
+}
+
+/* ---------- 5. Terpene wheel ---------- */
+function gTerps(host, p, strains, head){
+  head("Terpene wheel", "Which terpenes dominate. All strains: weighted by rank (1st = 3, 2nd = 2, others = 1). One strain: its lab % when available.");
+  const withT = strains.filter(s => (get(s,"terpenes.dominant")||[]).some(t=>t&&t.name));
+  const ctl = el(`<div class="row" style="margin-bottom:10px"><select id="tp-s" style="width:auto"><option value="">All shown strains (${withT.length})</option>${withT.map(s=>`<option value="${s.id}" ${p.terpSel===s.id?"selected":""}>${esc(sName(s))}</option>`).join("")}</select></div>`);
+  host.appendChild(ctl); $("#tp-s",ctl).onchange = e => { p.terpSel = e.target.value||null; save(); host.innerHTML=""; gTerps(host,p,strains,head); };
+  if(!withT.length) return noData(host, "No strains have terpene data yet. Add terpenes in a strain's editor, or import strains researched by your AI. " + LIB_NOTE);
+  const tally = new Map();
+  const one = p.terpSel && strainById(p.terpSel);
+  (one ? [one] : withT).forEach(s => (get(s,"terpenes.dominant")||[]).filter(t=>t&&t.name).forEach((t,i) => { const k = t.name.toLowerCase();
+    const w = one && (t.pct_min!=null||t.pct_max!=null) ? midR({min:t.pct_min,max:t.pct_max}) : (i===0?3:i===1?2:1); tally.set(k,(tally.get(k)||0)+w); }));
+  let items = [...tally.entries()].sort((a,b)=>b[1]-a[1]);
+  if(items.length>5){ const other = items.slice(4).reduce((a,b)=>a+b[1],0); items = items.slice(0,4).concat([["other",other]]); }
+  const total = items.reduce((a,b)=>a+b[1],0), W = 460, C = W/2, R1 = 190, R0 = 110;
+  let a = -Math.PI/2, g = `<svg viewBox="0 0 ${W} ${W}" class="g-svg" style="max-width:460px;margin:0 auto;display:block">`;
+  items.forEach(([name,v],i) => { const da = v/total*Math.PI*2, a0 = a + .012, a1 = a + da - .012; a += da; const col = name==="other" ? "#5c6b75" : SERIES[i];
+    const L = a1-a0 > Math.PI ? 1 : 0, p0 = [C+R1*Math.cos(a0),C+R1*Math.sin(a0)], p1 = [C+R1*Math.cos(a1),C+R1*Math.sin(a1)], q1 = [C+R0*Math.cos(a1),C+R0*Math.sin(a1)], q0 = [C+R0*Math.cos(a0),C+R0*Math.sin(a0)];
+    g += `<path d="M${p0} A${R1} ${R1} 0 ${L} 1 ${p1} L${q1} A${R0} ${R0} 0 ${L} 0 ${q0}Z" fill="${col}" fill-opacity=".85" class="g-dot" data-tip="${esc(name)} — ${Math.round(v/total*100)}%" style="filter:drop-shadow(0 0 6px ${col})"/>`; });
+  g += `<text x="${C}" y="${C-6}" text-anchor="middle" class="g-axl" style="font-size:13px">${one?esc(sName(one)):withT.length+" STRAINS"}</text><text x="${C}" y="${C+16}" text-anchor="middle" class="g-ax">TERPENE MIX</text></svg>`;
+  const plot = el(`<div class="g-plot">${legendHTML(items.map(([n],i)=>[n.charAt(0).toUpperCase()+n.slice(1)+" "+Math.round(items[i][1]/total*100)+"%", n==="other"?"#5c6b75":SERIES[i]]))}${g}</div>`);
+  host.appendChild(plot); dotTips(plot);
+}
+
+/* ---------- 6. Particle terrain ---------- */
+function gTerrain(host, p, strains, head){
+  head("Particle terrain", "A 3D landscape of where your strains cluster. Peaks = many strains with similar values. Drag to rotate.");
+  const pairs = [["thc","flower"],["indica","kids"],["indica","stab"],["sativa","kids"]];
+  let tx = p.trX, ty = p.trY;
+  if(!tx){ const ok = pairs.find(([a,b]) => strains.filter(s=>nf(a)[2](s)!=null && nf(b)[2](s)!=null).length >= 3) || pairs[1]; [tx,ty] = ok; }
+  const ctl = el(`<div class="row" style="margin-bottom:10px"><label class="f">Across<select id="tr-x">${NUMF.map(f=>`<option value="${f[0]}" ${f[0]===tx?"selected":""}>${f[1]}</option>`).join("")}</select></label>
+    <label class="f">Depth<select id="tr-y">${NUMF.map(f=>`<option value="${f[0]}" ${f[0]===ty?"selected":""}>${f[1]}</option>`).join("")}</select></label></div>`);
+  host.appendChild(ctl); const redo = () => { p.trX = $("#tr-x",ctl).value; p.trY = $("#tr-y",ctl).value; save(); host.innerHTML=""; gTerrain(host,p,strains,head); };
+  $("#tr-x",ctl).onchange = redo; $("#tr-y",ctl).onchange = redo;
+  const fx = nf(tx), fy = nf(ty);
+  const pts = strains.map(s=>({s, x:fx[2](s), y:fy[2](s)})).filter(d=>d.x!=null&&d.y!=null);
+  if(pts.length < 2) return noData(host, `Need at least 2 strains with both <b>${fx[1]}</b> and <b>${fy[1]}</b>. ${LIB_NOTE}`);
+  const xs = pts.map(d=>d.x), ys = pts.map(d=>d.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const nx = d => (x1===x0?.5:(d-x0)/(x1-x0)), ny = d => (y1===y0?.5:(d-y0)/(y1-y0));
+  const G = 46, grid = []; let zmax = 0; const BW = Math.max(0.012, 0.06/Math.sqrt(pts.length));
+  for(let i=0;i<G;i++) for(let j=0;j<G;j++){ const u = i/(G-1), v = j/(G-1); let z = 0; pts.forEach(d => { const du = u-nx(d.x), dv = v-ny(d.y); z += Math.exp(-(du*du+dv*dv)/BW); }); grid.push([u,v,z]); zmax = Math.max(zmax,z); }
+  const wrapC = el(`<div class="g-plot terrain"><canvas></canvas></div>`); host.appendChild(wrapC);
+  const cv = $("canvas",wrapC), ctx = cv.getContext("2d"); let rot = -0.7, tilt = 0.95, dragging = null, hover = null;
+  const resize = () => { const r = wrapC.getBoundingClientRect(); cv.width = r.width*devicePixelRatio; cv.height = Math.min(480, Math.max(320, r.width*0.55))*devicePixelRatio; cv.style.height = cv.height/devicePixelRatio+"px"; cv.style.width = "100%"; }; resize();
+  const proj = (u,v,z) => { const X = (u-.5), Y = (v-.5), Z = z/zmax*.45; const cr = Math.cos(rot), sr = Math.sin(rot); const xr = X*cr - Y*sr, yr = X*sr + Y*cr;
+    const sc = Math.min(cv.width, cv.height*1.6)*0.72; return [cv.width/2 + xr*sc, cv.height*0.58 + yr*sc*Math.cos(tilt)*0.55 - Z*sc*Math.sin(tilt)*0.9, yr]; };
+  const rgb = accentRGB();
+  const frame = () => { if(!dragging) rot += S.settings.lowPower?0:0.0025; ctx.clearRect(0,0,cv.width,cv.height); const dpr = devicePixelRatio;
+    // floor frame
+    ctx.strokeStyle = `rgba(${rgb},.25)`; ctx.lineWidth = 1*dpr; ctx.beginPath(); [[0,0],[1,0],[1,1],[0,1],[0,0]].forEach(([u,v],i)=>{ const [x,y] = proj(u,v,0); i?ctx.lineTo(x,y):ctx.moveTo(x,y); }); ctx.stroke();
+    const P2 = grid.map(([u,v,z]) => [...proj(u,v,z), z]).sort((a,b)=>a[2]-b[2]);
+    P2.forEach(([x,y,d,z]) => { const t = z/zmax; ctx.fillStyle = `rgba(${rgb},${.15+t*.85})`; ctx.beginPath(); ctx.arc(x,y,(0.8+t*2.2)*dpr,0,7); ctx.fill(); });
+    // strain markers
+    hover = null;
+    pts.forEach(d => { const u = nx(d.x), v = ny(d.y); let z = 0; pts.forEach(e => { const du = u-nx(e.x), dv = v-ny(e.y); z += Math.exp(-(du*du+dv*dv)/BW); });
+      const [x,y] = proj(u,v,z), [, yb] = proj(u,v,0); ctx.strokeStyle = "rgba(255,255,255,.25)"; ctx.beginPath(); ctx.moveTo(x,y); ctx.lineTo(x,yb); ctx.stroke();
+      ctx.fillStyle = speciesColor(d.s); ctx.shadowColor = ctx.fillStyle; ctx.shadowBlur = 10*dpr; ctx.beginPath(); ctx.arc(x,y,4.5*dpr,0,7); ctx.fill(); ctx.shadowBlur = 0; d._sx = x/dpr; d._sy = y/dpr; });
+    // axis labels
+    ctx.fillStyle = "rgba(220,235,240,.75)"; ctx.font = `${11*dpr}px ui-monospace,Menlo,monospace`; ctx.textAlign = "center";
+    let [ax,ay] = proj(.5,-0.08,0); ctx.fillText(fx[1]+" →", ax, ay); [ax,ay] = proj(-0.08,.5,0); ctx.fillText(fy[1]+" →", ax, ay);
+    GRAPH_RAF = requestAnimationFrame(frame); };
+  cv.addEventListener("pointerdown", e => { dragging = {x:e.clientX, rot, tilt, y:e.clientY}; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener("pointermove", e => { if(dragging){ rot = dragging.rot + (e.clientX-dragging.x)*0.01; tilt = clamp(dragging.tilt + (e.clientY-dragging.y)*0.006, 0.35, 1.4); return; }
+    const r = cv.getBoundingClientRect(), mx = e.clientX-r.left, my = e.clientY-r.top; const h = pts.find(d => Math.hypot(d._sx-mx, d._sy-my) < 9);
+    if(h) showTip(wrapC, `${esc(sName(h.s))}<br><span class="tiny muted">${fx[1]}: ${h.x} · ${fy[1]}: ${h.y}</span>`, mx, my); else hideTip(wrapC); });
+  cv.addEventListener("pointerup", () => dragging = null);
+  frame();
+  host.appendChild(el(`<div class="tiny muted" style="margin-top:6px">${pts.length} strains plotted. Hover a bright point to see the strain.</div>`));
+}
+
+/* ---------- grow data helpers ---------- */
+const growSeries = (p, key, conv, byPlant) => {
+  const ents = (p.entries||[]).filter(e => e[key]!=null).sort((a,b)=>new Date(a.date)-new Date(b.date));
+  const groups = new Map(); ents.forEach(e => { const k = byPlant ? (e.plant||"__batch") : "__all"; if(!groups.has(k)) groups.set(k,[]); groups.get(k).push(e); });
+  return [...groups.entries()].map(([k,list],i) => ({ name: k==="__batch"?"Batch":k==="__all"?key:((p.plants||[]).find(x=>x.id===k)||{}).name||"Plant", color: SERIES[i%SERIES.length],
+    pts: (() => { const m = new Map(); list.forEach(e => { const x = Math.max(0, daysBetween(p.started, e.date)); const v = +(conv?conv(e[key]):e[key]); const o = m.get(x)||{s:0,n:0}; o.s+=v; o.n++; m.set(x,o); });
+      return [...m.entries()].sort((a,b)=>a[0]-b[0]).map(([x,o]) => ({x, y:+(o.s/o.n).toFixed(2)})); })() }));
+};
+function gGrowth(host, p, _s, head){
+  head("Growth curve", `Height (${uLen()}) by day of the grow. One line per plant when you track plants individually.`);
+  const series = growSeries(p, "height", cmTo, true).slice(0,5);
+  if(!series.length) return noData(host, "No height readings yet. Add height in Diary entries to see the curve.");
+  const plot = el(`<div></div>`); host.appendChild(plot);
+  lineChart(plot, {series, xLabel:"Day", yLabel:`Height (${uLen()})`, xFmt:v=>"D"+v, yFmt:v=>v, area:series.length===1});
+  if(((p.plants||[]).length) > 5) host.appendChild(el(`<div class="tiny muted">Showing the first 5 plants.</div>`));
+}
+function gFeed(host, p, _s, head){
+  head("Feed & water", "pH, EC and water by day — shown as separate charts so each keeps its own honest scale.");
+  const any = ["ph","ec","water"].some(k => (p.entries||[]).some(e=>e[k]!=null));
+  if(!any) return noData(host, "No pH, EC or water readings yet. Add them in Diary entries.");
+  [["ph","pH","",SERIES[0]],["ec","EC (mS/cm)","",SERIES[1]],["water","Water (L)","",SERIES[2]]].forEach(([k,l,u,col]) => {
+    const s = growSeries(p,k,null,false)[0]; const box = el(`<div style="margin-bottom:14px"><div class="h-label" style="margin-bottom:4px">${l}</div><div></div></div>`); host.appendChild(box);
+    if(!s) { $("div:last-child",box).innerHTML = `<div class="tiny muted">No ${l} readings yet.</div>`; return; }
+    s.name = l; s.color = col; if(k==="water") s.bars = true;
+    lineChart($("div:last-child",box), {series:[s], xLabel:"Day", yLabel:l, xFmt:v=>"D"+v, height:200});
+  });
+}
+function gClimate(host, p, _s, head){
+  head("Climate waveform", `Temperature (${uTemp()}) and humidity (%) by day, stacked so each has its own scale.`);
+  const any = ["temp","rh"].some(k => (p.entries||[]).some(e=>e[k]!=null));
+  if(!any) return noData(host, "No temperature or humidity readings yet. Add them in Diary entries.");
+  [["temp",`Temperature (${uTemp()})`,cTo,SERIES[1]],["rh","Humidity (%)",null,SERIES[0]]].forEach(([k,l,conv,col]) => {
+    const s = growSeries(p,k,conv,false)[0]; const box = el(`<div style="margin-bottom:14px"><div class="h-label" style="margin-bottom:4px">${l}</div><div></div></div>`); host.appendChild(box);
+    if(!s){ $("div:last-child",box).innerHTML = `<div class="tiny muted">No readings yet.</div>`; return; }
+    s.name = l; s.color = col; lineChart($("div:last-child",box), {series:[s], xLabel:"Day", yLabel:l, xFmt:v=>"D"+v, height:210, area:true});
+  });
+}
+function gTimeline(host, p, _s, head){
+  head("Grow timeline", "Stages and everything you logged, on one track. Hover a marker for details.");
+  const start = new Date(p.started), now = new Date(), ents = (p.entries||[]).slice().sort((a,b)=>new Date(a.date)-new Date(b.date));
+  const end = new Date(Math.max(now, ...ents.map(e=>new Date(e.date)), ...(p.timers||[]).filter(t=>t.kind==="until").map(t=>new Date(t.date))));
+  const span = Math.max(DAY*7, end - start);
+  const stages = stagesFor(p).filter(s => p.stageDates && p.stageDates[s]).map(s => [s, new Date(p.stageDates[s])]).sort((a,b)=>a[1]-b[1]);
+  const acts = [...new Set(ents.flatMap(e=>e.actions||[]))].slice(0,8);
+  const W = 900, rowH = 26, H = 90 + acts.length*rowH + 30, m = {l:110, r:20};
+  const X = d => m.l + (new Date(d)-start)/span*(W-m.l-m.r);
+  let g = `<svg viewBox="0 0 ${W} ${H}" class="g-svg">`;
+  stages.forEach(([s,d],i) => { const x0 = X(d), x1 = i<stages.length-1 ? X(stages[i+1][1]) : X(now); const col = SERIES[i%SERIES.length];
+    g += `<rect x="${x0}" y="20" width="${Math.max(3,x1-x0-2)}" height="26" rx="4" fill="${col}" fill-opacity=".75" class="g-dot" data-tip="${s} — from ${fmtDate(d)}"/><text x="${x0+6}" y="37" class="g-ax" style="fill:#fff">${s.toUpperCase()}</text>`; });
+  g += `<text x="10" y="37" class="g-axl">STAGES</text>`;
+  acts.forEach((a,ri) => { const y = 80 + ri*rowH; g += `<line x1="${m.l}" x2="${W-m.r}" y1="${y}" y2="${y}" class="g-grid"/><text x="10" y="${y}" class="g-ax" dominant-baseline="middle">${esc(a)}</text>`;
+    ents.filter(e=>(e.actions||[]).includes(a)).forEach(e => g += `<circle cx="${X(e.date)}" cy="${y}" r="5.5" fill="var(--accent)" stroke="#0a1014" stroke-width="2" class="g-dot" data-tip="${esc(a)} — ${fmtDate(e.date)}${e.note?": "+esc(e.note.slice(0,60)):""}"/>`); });
+  (p.timers||[]).filter(t=>t.kind==="until").forEach(t => { const x = X(t.date); g += `<line x1="${x}" x2="${x}" y1="14" y2="${H-24}" stroke="var(--warn)" stroke-dasharray="4 4"/><text x="${x+4}" y="${H-12}" class="g-ax" style="fill:var(--warn)">${esc(t.label)}</text>`; });
+  const xn = X(now); g += `<line x1="${xn}" x2="${xn}" y1="10" y2="${H-24}" stroke="#fff" stroke-width="1.5"/><text x="${xn}" y="${H-12}" class="g-ax" text-anchor="middle" style="fill:#fff">TODAY</text>`;
+  g += `<text x="${m.l}" y="${H-12}" class="g-ax">${fmtDate(start)}</text></svg>`;
+  const plot = el(`<div class="g-plot">${g}</div>`); host.appendChild(plot); dotTips(plot);
+  if(!ents.length) host.appendChild(el(`<div class="tiny muted">Log actions (Hub center or Diary) and they'll appear as markers here.</div>`));
+}
+function gCompare(host, p, _s, head){
+  head("Grow vs grow", "Overlay this grow against other grows, lined up by day number.");
+  const key = p.cmpKey || "height";
+  const others = S.projects.filter(x => x.id!==p.id && (x.entries||[]).length);
+  p.cmpWith = (p.cmpWith||[]).filter(id => others.some(o=>o.id===id));
+  const K = [["height",`Height (${uLen()})`,cmTo],["ph","pH",null],["ec","EC",null],["temp",`Temperature (${uTemp()})`,cTo],["rh","Humidity (%)",null],["water","Water (L)",null]];
+  const ctl = el(`<div class="row" style="margin-bottom:10px;align-items:flex-end"><label class="f">Measure<select id="cm-k" style="width:auto">${K.map(k=>`<option value="${k[0]}" ${k[0]===key?"selected":""}>${k[1]}</option>`).join("")}</select></label>
+    <div class="chips">${others.length?others.slice(0,4).map(o=>`<span class="chip ${p.cmpWith.includes(o.id)?"on":""}" data-o="${o.id}">${esc(o.name)}</span>`).join(""):`<span class="tiny muted">No other projects with diary entries yet.</span>`}</div></div>`);
+  host.appendChild(ctl);
+  $("#cm-k",ctl).onchange = e => { p.cmpKey = e.target.value; save(); host.innerHTML=""; gCompare(host,p,_s,head); };
+  $$("[data-o]",ctl).forEach(c => c.onclick = () => { const id = c.dataset.o; p.cmpWith = p.cmpWith.includes(id) ? p.cmpWith.filter(x=>x!==id) : p.cmpWith.concat(id).slice(0,4); save(); host.innerHTML=""; gCompare(host,p,_s,head); });
+  const kk = K.find(k=>k[0]===key);
+  const series = [p, ...p.cmpWith.map(project)].filter(Boolean).map((pr,i) => { const s = growSeries(pr, key, kk[2], false)[0]; return s ? {name:pr.name, color:SERIES[i], pts:s.pts} : null; }).filter(Boolean);
+  if(!series.length) return noData(host, `No ${kk[1]} readings in this grow yet.`);
+  const plot = el(`<div></div>`); host.appendChild(plot);
+  lineChart(plot, {series, xLabel:"Day of grow", yLabel:kk[1], xFmt:v=>"D"+v});
+}
 
 /* ============================ BOOT ============================ */
 applySettings(); bgLoop(); handleURL(); render();

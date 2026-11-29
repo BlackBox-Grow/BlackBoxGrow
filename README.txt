@@ -1,6 +1,6 @@
 ==============================================================
   BLACKBOXGREENS  —  Breeding & Grow Diary
-  Phase 1  ·  version 0.1.1
+  version 0.2.0
 ==============================================================
 
 BlackBoxGreens keeps track of cannabis / plant grows and breeding
@@ -82,24 +82,72 @@ between devices, use Export / Import (section 8).
  4. HUB (the ring screen)
 --------------------------------------------------------------
 
-  Center ......... day of the project, current stage, day in stage
-  Outer ring ..... stages (seedling > veg > flower > dry > cure > done)
-  Inner rings .... your timers, filling up as days pass
-                   (orange = overdue / past target)
+  Everything on the Hub is one of three things: what stage you're
+  in, how long since you did something, or how long until
+  something is due. The rings are buttons — tap them.
+  Press ? (top right of the rings) any time for a quick guide.
 
-  STAGE: tap a stage button to move the project to that stage.
+  CENTER ......... day of the project, current stage, day in stage.
+                   TAP IT to quick-log: actions appear in a circle
+                   around the center — tap what you did, then LOG.
+                   "Full entry…" opens the complete diary form.
+  OUTER RING ..... the stages (seedling > veg > flower > dry >
+                   cure > done). TAP A STAGE to move the project
+                   to it (you'll be asked to confirm).
+  COLORED RINGS .. your timers (up to 5 shown; each has its own
+                   color, listed under the rings). They fill as
+                   days pass. TAP A RING for details + ✓ Done.
+                   RED PULSING = overdue.
 
-  TIMERS:
-   • "Days since"  counts UP from the last time you did something
+  TIMER TYPES
+   • "Days since" counts UP from the last time you did something
      (watered, fed, flushed…). Set "target every N days" and the
-     ring turns orange when you're past it.  ✓ Done resets it.
-   • "Days until"  counts DOWN to a date (flip, harvest, end of
-     cure…).  📅 downloads a calendar file — open it to add the
-     date (with a reminder) to your phone or computer calendar.
+     ring is full at the target, then turns red when you're past
+     it. ✓ Done (or logging that action) resets it to 0.
+   • "Days until" counts DOWN to a date (flip, harvest, end of
+     cure…). 📅 downloads a calendar file — open it to add the date
+     (with a reminder) to your phone or computer calendar.
 
-  QUICK LOG: tap actions (watered, fed, topped…) then
-  "Log selected now". This writes a diary entry AND resets any
-  timer linked to those actions.
+  SIDE PANELS
+   • Left: all timers (tap one for details), and NEXT UP — whatever
+     is due soonest.
+   • Right: live mini-charts from your diary (height, pH, EC,
+     temperature, humidity) and your last entry.
+
+
+--------------------------------------------------------------
+ 4b. GRAPHS TAB
+--------------------------------------------------------------
+
+  Pick a graph from the two rows at the top. Hover (or tap) any
+  point for its value; tap a strain dot to open that strain.
+
+  STRAIN GRAPHS (use the same filters as the Network tab)
+   • Trait radar ...... overlay up to 4 strains: THC, CBD, yield,
+                        flowering time, height, mold resistance,
+                        stability.
+   • Triangle ......... where strains sit between Indica / Sativa /
+                        Ruderalis (street label), or switch to
+                        THC / CBD / CBG (chemotype).
+   • Scatter .......... pick any two traits for the X and Y axes.
+   • Origin map ....... glowing world map of strain origins, with
+                        parent -> child lines.
+   • Terpene wheel .... which terpenes dominate — all strains, or
+                        one strain.
+   • Particle terrain . 3D landscape of where strains cluster for
+                        two traits you choose. Drag to rotate.
+  Note: the starter library mostly has lineage, species mix and
+  origin only, so some strain graphs stay sparse until the
+  researched library (Phase 2) or your own imported strains.
+
+  GROW GRAPHS (from this project's diary)
+   • Growth curve ..... height by day; one line per plant.
+   • Feed & water ..... pH, EC and water, each on its own chart.
+   • Climate .......... temperature and humidity waves.
+   • Timeline ......... stages + every logged action on one track,
+                        with countdown dates and TODAY marked.
+   • Grow vs grow ..... overlay this grow against up to 4 other
+                        projects, lined up by day number.
 
 
 --------------------------------------------------------------
@@ -265,9 +313,7 @@ between devices, use Export / Import (section 8).
 --------------------------------------------------------------
  ROADMAP
 --------------------------------------------------------------
-  Phase 2: full researched strain library, more graphs (trait radar,
-           particle terrain, indica/sativa/ruderalis + chemotype
-           triangle, origin map, terpene wheel, scatter, timelines),
+  Phase 2: full researched strain library, dark & light modes,
            pest & disease reference, dry/cure tracker, photos.
   Phase 3: Potential Crossing predictor, goals, Goal Match %,
            IBL profiles.
