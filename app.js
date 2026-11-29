@@ -38,20 +38,31 @@ const THEMES = [
   {id:"trichome", name:"Trichome", color:"#e6f3ff"}
 ];
 const STAGES = ["seedling","veg","flower","dry","cure","done"];
-const ACTIONS = ["watered","fed","flushed","topped","trained","defoliated","transplanted","ipm spray","pH checked"];
+const ACTIONS = ["watered","fed","flushed","topped","trained","defoliated","transplanted","ipm spray","pH checked","burped jars"];
 
 function defaultState(){
   return {
     version:1,
-    settings:{theme:"chlorophyll", hud:"balanced", lowPower:false, sound:true, volume:.5, units:"metric", notify:false},
+    settings:{theme:"chlorophyll", mode:"dark", hud:"balanced", lowPower:false, sound:true, volume:.5, units:"metric", notify:false},
     strains: (window.BBG_SAMPLE_STRAINS||[]).map(s => ({...s, id: uid("st"), source:"library", updated: Date.now()})),
     projects: [],
+    vault: [],
+    libraryVersion: window.BBG_LIBRARY_VERSION||1,
     route: {view:"home"}
   };
 }
 let S;
 try { S = JSON.parse(localStorage.getItem(KEY)) || defaultState(); } catch(e){ S = defaultState(); }
 S.settings = Object.assign(defaultState().settings, S.settings||{});
+// library upgrade: replace old library strains with the new library, keeping your tags / potential-crossing / notes
+if((S.libraryVersion||1) < (window.BBG_LIBRARY_VERSION||1)){
+  const oldLib = new Map(S.strains.filter(s=>s.source==="library").map(s=>[norm(get(s,"identity.name")), s]));
+  S.strains = S.strains.filter(s=>s.source!=="library");
+  (window.BBG_SAMPLE_STRAINS||[]).forEach(s => { const o = oldLib.get(norm(s.identity.name)); const ns = {...JSON.parse(JSON.stringify(s)), id: o?o.id:uid("st"), source:"library", updated: Date.now()};
+    if(o && o.user_fields) ns.user_fields = Object.assign(ns.user_fields, o.user_fields, {tags:[...new Set([...(ns.user_fields.tags||[]),...((o.user_fields.tags||[]).filter(t=>t!=="starter-sample"))])]});
+    S.strains.push(ns); });
+  S.libraryVersion = window.BBG_LIBRARY_VERSION; setTimeout(()=>toast("Strain library updated to v"+S.libraryVersion), 800);
+}
 let saveT;
 function flush(){ clearTimeout(saveT); saveT = null; try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){ toast("Storage full — export a backup"); } }
 function save(){ clearTimeout(saveT); saveT = setTimeout(flush, 120); }
@@ -102,6 +113,8 @@ const bg = $("#bg"), bctx = bg.getContext("2d"); let parts = [];
 function sizeBg(){ bg.width = innerWidth*devicePixelRatio; bg.height = innerHeight*devicePixelRatio;
   const n = S.settings.hud==="full"?90:S.settings.hud==="clean"?0:45;
   parts = Array.from({length:n},()=>({x:Math.random()*bg.width,y:Math.random()*bg.height,r:Math.random()*1.6+.3,v:Math.random()*.25+.05,a:Math.random()*.5+.15})); }
+const SURF = () => getComputedStyle(document.body).getPropertyValue("--surface").trim() || "#0a1014";
+const INK = () => getComputedStyle(document.body).getPropertyValue("--text").trim() || "#dfe9ef";
 function accentRGB(){ return getComputedStyle(document.body).getPropertyValue("--accent-rgb").trim() || "61,255,143"; }
 let bgRGB = "61,255,143";
 function bgLoop(){
@@ -116,11 +129,12 @@ addEventListener("resize", sizeBg);
 
 function applySettings(){
   const b = document.body;
-  b.className = b.className.replace(/\b(theme|hud)-\S+/g,"").replace(/\blow-power\b/,"").trim();
-  b.classList.add("theme-"+S.settings.theme, "hud-"+S.settings.hud);
+  b.className = b.className.replace(/\b(theme|hud|mode)-\S+/g,"").replace(/\blow-power\b/,"").trim();
+  const light = S.settings.mode==="light" || (S.settings.mode==="auto" && window.matchMedia && matchMedia("(prefers-color-scheme: light)").matches);
+  b.classList.add("theme-"+S.settings.theme, "hud-"+S.settings.hud, light?"mode-light":"mode-dark");
   if(S.settings.lowPower) b.classList.add("low-power");
   bgRGB = accentRGB(); sizeBg();
-  const meta = $('meta[name="theme-color"]'); if(meta) meta.content = "#05080a";
+  const meta = $('meta[name="theme-color"]'); if(meta) meta.content = light ? "#eef2f4" : "#05080a";
 }
 
 /* ============================ TOAST ============================ */
@@ -156,6 +170,8 @@ function renderHome(v){
       <div class="glass bracket card"><div class="h-label">Strain catalog</div><div class="stat" style="margin:6px 0">${S.strains.length}</div>
         <div class="small muted">${S.strains.filter(s=>s.source==="user").length} yours · ${S.strains.filter(s=>s.source==="library").length} library</div>
         <div class="row" style="margin-top:10px"><button class="btn sm" id="h-cat">Open catalog</button></div></div>
+      <div class="glass bracket card"><div class="h-label">Genetics vault</div><div class="stat" style="margin:6px 0">${(S.vault||[]).length}</div><div class="small muted">Pollen, seeds, mothers &amp; clones</div><div class="row" style="margin-top:10px"><button class="btn sm" id="h-vault">Open vault</button></div></div>
+      <div class="glass bracket card"><div class="h-label">Grow reference</div><div style="font-size:20px;margin:8px 0" class="accent">${(window.BBG_REFERENCE||[]).length} problems</div><div class="small muted">Pests, diseases &amp; grow problems — symptoms, causes, prevention</div><div class="row" style="margin-top:10px"><button class="btn sm" id="h-ref">Open reference</button></div></div>
       <div class="glass bracket card"><div class="h-label">Theme</div><div style="font-size:20px;margin:8px 0" class="accent">${esc(THEMES.find(t=>t.id===S.settings.theme).name)}</div>
         <div class="small muted">7 themes · HUD intensity · sounds — in Settings</div></div>
     </div>
@@ -180,12 +196,14 @@ function renderHome(v){
   $("#h-new",pg).onclick = nb; const n2 = $("#h-new2",pg); if(n2) n2.onclick = nb;
   $("#h-import",pg).onclick = importFlow;
   $("#h-cat",pg).onclick = () => openCatalogModal();
+  $("#h-ref",pg).onclick = openReferenceList;
+  $("#h-vault",pg).onclick = openVaultModal;
 }
 
 /* ============================ PROJECT ============================ */
 function tabsFor(p){
   const t = [["hub","Hub"],["graphs","Graphs"],["network","Network"],["strains","Strains"]];
-  if(p.mode==="grow") t.push(["diary","Diary"]); else t.push(["crosses","Crosses"],["diary","Log"]);
+  if(p.mode==="grow") t.push(["diary","Diary"],["cure","Dry/Cure"],["pheno","Pheno"],["vault","Vault"]); else t.push(["crosses","Crosses"],["pheno","Pheno"],["vault","Vault"],["diary","Log"]);
   t.push(["settings","Project"]); return t;
 }
 function renderProject(v, p, tab){
@@ -201,7 +219,7 @@ function renderProject(v, p, tab){
   v.appendChild(pg);
   const body = $("#tabbody", pg);
   stopNet();
-  ({hub:renderHub, graphs:renderGraphs, network:renderNetwork, strains:renderStrains, diary:renderDiary, crosses:renderCrosses, settings:renderProjectSettings}[tab]||renderHub)(body, p);
+  ({hub:renderHub, graphs:renderGraphs, network:renderNetwork, strains:renderStrains, diary:renderDiary, crosses:renderCrosses, cure:renderCure, pheno:renderPheno, vault:renderVault, settings:renderProjectSettings}[tab]||renderHub)(body, p);
 }
 
 /* ---------- New project wizard ---------- */
@@ -216,6 +234,7 @@ function openNewProject(){
       <label class="f">Project name<input type="text" id="np-name" placeholder="e.g. Winter Tent 2026"></label>
       <label class="f">Environment<select id="np-env"><option value="indoor">Indoor</option><option value="outdoor">Outdoor</option><option value="greenhouse">Greenhouse</option></select></label>
       <label class="f">Start date<input type="date" id="np-start" value="${todayISO()}"></label>
+      <label class="f">Growing medium<select id="np-med"><option value="soil">Soil</option><option value="coco">Coco</option><option value="hydro">Hydro</option></select></label>
     </div>
     <div class="row" style="margin-top:14px"><label class="switch"><input type="checkbox" id="np-lib" checked><span></span></label>
       <div><div>Include known strain library</div><div class="tiny muted">Shows library strains in this project's network web. Phase 1 ships a starter sample; the full researched library arrives in Phase 2.</div></div></div>
@@ -223,7 +242,7 @@ function openNewProject(){
   $$(".choice", m).forEach(c => c.onclick = () => { $$(".choice",m).forEach(x=>x.classList.remove("on")); c.classList.add("on"); st.mode = c.dataset.mode; $("#np-go",m).disabled = false; });
   $("#np-go",m).onclick = () => {
     const p = {id:uid("pr"), name: $("#np-name",m).value.trim() || (st.mode==="breed"?"Breeding Project":"Grow Project"),
-      mode: st.mode, env: $("#np-env",m).value, includeLibrary: $("#np-lib",m).checked,
+      mode: st.mode, env: $("#np-env",m).value, medium: $("#np-med",m).value, includeLibrary: $("#np-lib",m).checked,
       started: new Date($("#np-start",m).value || todayISO()).toISOString(), stage: st.mode==="grow"?"seedling":"planning",
       stageDates:{}, entries:[], timers:[], crosses:[], plants:[], linkedId:null, created: Date.now(), updated: Date.now()};
     if(p.mode==="grow"){
@@ -358,46 +377,6 @@ const ENTRY_FIELDS = [
   ["height","Height",()=>uLen(),"len"],["ph","pH","","n"],["ec","EC","mS/cm","n"],["temp","Temp",()=>uTemp(),"temp"],
   ["rh","Humidity","%","n"],["light","Light hours","h","n"],["water","Water","L","n"]
 ];
-function renderDiary(body, p){
-  const entries = (p.entries||[]).slice().sort((a,b)=> (new Date(b.date)-new Date(a.date)) || ((b.created||0)-(a.created||0)));
-  const plants = p.plants||[];
-  const w = el(`<div>
-    <div class="spread" style="margin-bottom:10px"><div class="row">
-      <select id="d-plant" style="width:auto"><option value="">All (batch + plants)</option><option value="__batch">Batch only</option>${plants.map(pl=>`<option value="${pl.id}">${esc(pl.name)}</option>`).join("")}</select>
-      <button class="btn sm" id="d-plants">🪴 Plants (${plants.length})</button></div>
-      <button class="btn primary" id="d-add">＋ Entry</button></div>
-    <div class="glass card" style="margin-bottom:12px" id="d-chart"></div>
-    <div class="list" id="d-list"></div></div>`);
-  body.appendChild(w);
-  const draw = () => {
-    const f = $("#d-plant",w).value;
-    const list = $("#d-list",w); list.innerHTML = "";
-    const shown = entries.filter(e => !f || (f==="__batch" ? !e.plant : e.plant===f));
-    if(!shown.length) list.appendChild(el(`<div class="glass card empty">No entries yet. Log height, pH, EC, climate, actions and notes — each entry is compared with the one before it.</div>`));
-    shown.forEach((e,i) => {
-      const prev = shown.slice(i+1).find(x => (x.plant||null)===(e.plant||null));
-      const metrics = ENTRY_FIELDS.filter(([k])=>e[k]!=null).map(([k,l,u,t]) => {
-        const val = t==="len"?cmTo(e[k]):t==="temp"?cTo(e[k]):e[k];
-        let d = ""; if(prev && prev[k]!=null){ const pv = t==="len"?cmTo(prev[k]):t==="temp"?cTo(prev[k]):prev[k]; const diff = +(val-pv).toFixed(2);
-          if(diff) d = ` <span class="delta ${diff>0?"up":"down"} tiny mono">${diff>0?"▲":"▼"}${Math.abs(diff)}</span>`; }
-        return `<span class="tag">${l}: <b style="color:var(--text)">${val}</b>${typeof u==="function"?u():u}${d}</span>`; }).join(" ");
-      const pl = plants.find(x=>x.id===e.plant);
-      const row = el(`<div class="li glass" style="align-items:flex-start;flex-direction:column;gap:6px">
-        <div class="spread" style="width:100%"><div class="row"><b>${fmtDate(e.date)}</b><span class="tag a">${esc(e.stage||"")}</span>${pl?`<span class="tag">🪴 ${esc(pl.name)}</span>`:""}
-        ${prev?`<span class="tiny muted mono">+${daysBetween(prev.date,e.date)}d since last</span>`:""}</div><button class="btn sm ghost">✎</button></div>
-        ${(e.actions||[]).length?`<div class="chips">${e.actions.map(a=>`<span class="chip on" style="cursor:default">${esc(a)}</span>`).join("")}</div>`:""}
-        ${metrics?`<div class="row">${metrics}</div>`:""}
-        ${e.note?`<div class="small" style="white-space:pre-wrap">${esc(e.note)}</div>`:""}</div>`);
-      $("button",row).onclick = () => openEntry(p,e);
-      list.appendChild(row);
-    });
-    drawSpark($("#d-chart",w), shown.slice().reverse());
-  };
-  $("#d-plant",w).onchange = draw;
-  $("#d-add",w).onclick = () => openEntry(p,null);
-  $("#d-plants",w).onclick = () => openPlants(p);
-  draw();
-}
 function drawSpark(host, entries){
   const keys = [["height","Height",uLen()],["ph","pH",""],["ec","EC",""],["temp","Temp",uTemp()],["rh","RH","%"]];
   const have = keys.filter(([k]) => entries.filter(e=>e[k]!=null).length >= 2);
@@ -411,30 +390,181 @@ function drawSpark(host, entries){
       <svg viewBox="0 0 200 56" style="width:100%;height:56px"><path d="${d}" fill="none" stroke="var(--accent)" stroke-width="1.8" style="filter:drop-shadow(0 0 4px var(--accent))"/>
       ${pts.map(p=>`<circle cx="${X(p.i)}" cy="${Y(p.v)}" r="2.2" fill="var(--accent2)"/>`).join("")}</svg></div>`; }).join("")}</div>`;
 }
-function openEntry(p, e, prefill){
-  const isNew = !e; e = e || Object.assign({id:uid("en"), date:new Date().toISOString(), stage:p.stage, actions:[], note:"", plant:null, created:Date.now()}, prefill||{});
+/* ---------- photos (IndexedDB) ---------- */
+const PDB = {
+  _db:null,
+  open(){ if(this._db) return Promise.resolve(this._db); return new Promise((res,rej)=>{ const r = indexedDB.open("blackboxgreens-photos",1);
+    r.onupgradeneeded = () => r.result.createObjectStore("photos"); r.onsuccess = () => { this._db = r.result; res(this._db); }; r.onerror = () => rej(r.error); }); },
+  async put(id, data){ const db = await this.open(); return new Promise((res,rej)=>{ const t = db.transaction("photos","readwrite"); t.objectStore("photos").put(data,id); t.oncomplete = () => res(); t.onerror = () => rej(t.error); }); },
+  async get(id){ const db = await this.open(); return new Promise(res=>{ const r = db.transaction("photos").objectStore("photos").get(id); r.onsuccess = () => res(r.result||null); r.onerror = () => res(null); }); },
+  async del(id){ const db = await this.open(); return new Promise(res=>{ const t = db.transaction("photos","readwrite"); t.objectStore("photos").delete(id); t.oncomplete = () => res(); }); }
+};
+function compressImage(file, max=1400, q=.82){ return new Promise((res,rej)=>{ const img = new Image(), url = URL.createObjectURL(file);
+  img.onload = () => { const k = Math.min(1, max/Math.max(img.width,img.height)); const c = document.createElement("canvas"); c.width = Math.round(img.width*k); c.height = Math.round(img.height*k);
+    c.getContext("2d").drawImage(img,0,0,c.width,c.height); URL.revokeObjectURL(url); res(c.toDataURL("image/jpeg",q)); };
+  img.onerror = () => { URL.revokeObjectURL(url); rej(new Error("Could not read image")); }; img.src = url; }); }
+function loadThumbs(root){ $$("img[data-pid]",root).forEach(async im => { const d = await PDB.get(im.dataset.pid); if(d) im.src = d; else im.closest(".thumb") && im.closest(".thumb").classList.add("missing"); }); }
+function projectPhotos(p){ return (p.entries||[]).filter(e=>(e.photos||[]).length).sort((a,b)=>new Date(a.date)-new Date(b.date)).flatMap(e=>e.photos.map(pid=>({pid, e}))); }
+async function openPhoto(p, pid, comparePid){
+  const all = projectPhotos(p); let i = Math.max(0, all.findIndex(x=>x.pid===pid));
+  const cap = x => `<div class="tiny mono muted" style="margin-top:6px">${fmtDate(x.e.date)} · DAY ${Math.max(0,daysBetween(p.started,x.e.date))} · ${esc((x.e.stage||"").toUpperCase())}${x.e.plant?" · "+esc(((p.plants||[]).find(pl=>pl.id===x.e.plant)||{}).name||""):""}</div>`;
+  const m = modal(`<div class="spread"><div class="h-label">Photo ${comparePid?"comparison":""}</div><div class="row"><span class="tiny muted mono" id="ph-n"></span></div></div>
+    <div id="ph-body" class="ph-body"></div>
+    <div class="modal-actions"><button class="btn ghost" id="ph-prev">◀</button><button class="btn ghost" id="ph-next">▶</button><button class="btn" id="ph-cmp">⇆ Compare…</button><button class="btn primary" data-close>Close</button></div>`);
+  const body = $("#ph-body",m);
+  async function draw(){
+    const a = all[i]; $("#ph-n",m).textContent = `${i+1} / ${all.length}`;
+    if(comparePid){ const b = all.find(x=>x.pid===comparePid); const [da,db] = await Promise.all([PDB.get(a.pid), PDB.get(b.pid)]);
+      const dd = daysBetween(b.e.date, a.e.date);
+      body.innerHTML = `<div class="ph-cmp"><div><img src="${db||""}">${cap(b)}</div><div><img src="${da||""}">${cap(a)}</div></div><div class="small accent mono" style="text-align:center;margin-top:6px">${Math.abs(dd)} DAYS APART</div>`;
+    } else { const d = await PDB.get(a.pid); body.innerHTML = `<img src="${d||""}" class="ph-one">${cap(a)}${a.e.note?`<div class="small" style="margin-top:4px">${esc(a.e.note)}</div>`:""}`; }
+  }
+  $("#ph-prev",m).onclick = () => { i = (i-1+all.length)%all.length; draw(); };
+  $("#ph-next",m).onclick = () => { i = (i+1)%all.length; draw(); };
+  $("#ph-cmp",m).onclick = () => { if(all.length<2) return toast("Add at least two photos to compare");
+    body.innerHTML = `<div class="small muted" style="margin:6px 0">Pick a photo to compare with:</div><div class="thumbs big">${all.filter(x=>x.pid!==all[i].pid).map(x=>`<button class="thumb" data-c="${x.pid}"><img data-pid="${x.pid}"><span>D${Math.max(0,daysBetween(p.started,x.e.date))}</span></button>`).join("")}</div>`;
+    loadThumbs(body); $$("[data-c]",body).forEach(b => b.onclick = () => { comparePid = b.dataset.c; draw(); }); };
+  draw();
+}
+
+/* ---------- target ranges ---------- */
+function targetFor(p, key, stage){
+  const T = window.BBG_TARGETS || {stage:{},ph:{}};
+  if(key==="ph") return T.ph[p.medium||"soil"] || null;
+  const st = T.stage[stage] || null; return st && st[key] || null;
+}
+function rangeText(key, r){ if(!r) return ""; const c = v => key==="temp" ? cTo(v) : v; return `${c(r[0])}–${c(r[1])}`; }
+function outOfRange(p, e, key){ const r = targetFor(p, key, e.stage); const v = e[key]; if(!r || v==null) return false; return v < r[0] || v > r[1]; }
+
+/* ---------- DIARY ---------- */
+function renderDiary(body, p){
+  const entries = (p.entries||[]).slice().sort((a,b)=> (new Date(b.date)-new Date(a.date)) || ((b.created||0)-(a.created||0)));
   const plants = p.plants||[];
+  const nPhotos = projectPhotos(p).length;
+  const w = el(`<div>
+    <div class="spread" style="margin-bottom:10px"><div class="row">
+      <select id="d-plant" style="width:auto"><option value="">All (batch + plants)</option><option value="__batch">Batch only</option>${plants.map(pl=>`<option value="${pl.id}">${esc(pl.name)}</option>`).join("")}</select>
+      <button class="btn sm" id="d-plants">🪴 Plants (${plants.length})</button>
+      ${nPhotos?`<button class="btn sm" id="d-gallery">🖼 Photos (${nPhotos})</button>`:""}</div>
+      <button class="btn primary" id="d-add">＋ Entry</button></div>
+    <div class="glass card" style="margin-bottom:12px" id="d-chart"></div>
+    <div class="list" id="d-list"></div></div>`);
+  body.appendChild(w);
+  const REF = window.BBG_REFERENCE || [];
+  const draw = () => {
+    const f = $("#d-plant",w).value;
+    const list = $("#d-list",w); list.innerHTML = "";
+    const shown = entries.filter(e => !f || (f==="__batch" ? !e.plant : e.plant===f));
+    if(!shown.length) list.appendChild(el(`<div class="glass card empty">No entries yet. Log height, pH, EC, climate, actions, photos and notes — each entry is compared with the one before it and checked against target ranges.</div>`));
+    shown.forEach((e,i) => {
+      const prev = shown.slice(i+1).find(x => (x.plant||null)===(e.plant||null));
+      const metrics = ENTRY_FIELDS.filter(([k])=>e[k]!=null).map(([k,l,u,t]) => {
+        const val = t==="len"?cmTo(e[k]):t==="temp"?cTo(e[k]):e[k];
+        let d = ""; if(prev && prev[k]!=null){ const pv = t==="len"?cmTo(prev[k]):t==="temp"?cTo(prev[k]):prev[k]; const diff = +(val-pv).toFixed(2);
+          if(diff) d = ` <span class="delta ${diff>0?"up":"down"} tiny mono">${diff>0?"▲":"▼"}${Math.abs(diff)}</span>`; }
+        const bad = outOfRange(p,e,k), r = targetFor(p,k,e.stage);
+        return `<span class="tag ${bad?"warnt":""}" ${r?`title="Target ${rangeText(k,r)}"`:""}>${bad?"⚠ ":""}${l}: <b style="color:var(--text)">${val}</b>${typeof u==="function"?u():u}${d}${bad?` <span class="tiny">(target ${rangeText(k,r)})</span>`:""}</span>`; }).join(" ");
+      const pl = plants.find(x=>x.id===e.plant);
+      const probs = (e.problems||[]).map(id=>REF.find(r=>r.id===id)).filter(Boolean);
+      const row = el(`<div class="li glass" style="align-items:flex-start;flex-direction:column;gap:6px">
+        <div class="spread" style="width:100%"><div class="row"><b>${fmtDate(e.date)}</b><span class="tag a">${esc(e.stage||"")}</span>${pl?`<span class="tag">🪴 ${esc(pl.name)}</span>`:""}
+        ${prev?`<span class="tiny muted mono">+${daysBetween(prev.date,e.date)}d since last</span>`:""}</div><button class="btn sm ghost" data-ed>✎</button></div>
+        ${(e.actions||[]).length?`<div class="chips">${e.actions.map(a=>`<span class="chip on" style="cursor:default;${actionColor(p,a)?`border-color:${actionColor(p,a)};color:${actionColor(p,a)}`:""}">${esc(a)}</span>`).join("")}</div>`:""}
+        ${metrics?`<div class="row">${metrics}</div>`:""}
+        ${probs.length?`<div class="chips">${probs.map(r=>`<span class="chip probchip" data-ref="${r.id}">⚠ ${esc(r.name)}</span>`).join("")}</div>`:""}
+        ${(e.photos||[]).length?`<div class="thumbs">${e.photos.map(pid=>`<button class="thumb" data-ph="${pid}"><img data-pid="${pid}" alt=""></button>`).join("")}</div>`:""}
+        ${e.note?`<div class="small" style="white-space:pre-wrap">${esc(e.note)}</div>`:""}</div>`);
+      $("[data-ed]",row).onclick = () => openEntry(p,e);
+      $$("[data-ph]",row).forEach(b => b.onclick = () => openPhoto(p, b.dataset.ph));
+      $$("[data-ref]",row).forEach(b => b.onclick = () => openReference(b.dataset.ref));
+      list.appendChild(row);
+    });
+    loadThumbs(list);
+    drawSpark($("#d-chart",w), shown.slice().reverse());
+  };
+  $("#d-plant",w).onchange = draw;
+  $("#d-add",w).onclick = () => openEntry(p,null);
+  $("#d-plants",w).onclick = () => openPlants(p);
+  const g = $("#d-gallery",w); if(g) g.onclick = () => openPhoto(p, projectPhotos(p).slice(-1)[0].pid);
+  draw();
+}
+function openEntry(p, e, prefill){
+  const isNew = !e; e = e || Object.assign({id:uid("en"), date:new Date().toISOString(), stage:p.stage, actions:[], note:"", plant:null, photos:[], problems:[], created:Date.now()}, prefill||{});
+  e.photos = e.photos || []; e.problems = e.problems || [];
+  const photos = e.photos.slice(), probs = new Set(e.problems);
+  const plants = p.plants||[];
+  const REF = window.BBG_REFERENCE || [];
+  const stages = p.mode==="breed"?["planning","pollinating","seeding","harvested","stored"]:STAGES;
   const m = modal(`<h2>${isNew?"New":"Edit"} ${p.mode==="breed"?"log":"diary"} entry</h2>
     <div class="form-grid" style="margin-top:12px">
       <label class="f">Date &amp; time<input type="datetime-local" id="e-date" value="${new Date(new Date(e.date).getTime()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,16)}"></label>
-      <label class="f">Stage<select id="e-stage">${(p.mode==="breed"?["planning","pollinating","seeding","harvested","stored"]:STAGES).map(s=>`<option ${s===e.stage?"selected":""}>${s}</option>`).join("")}</select></label>
+      <label class="f">Stage<select id="e-stage">${stages.map(s=>`<option ${s===e.stage?"selected":""}>${s}</option>`).join("")}</select></label>
       <label class="f">Plant<select id="e-plant"><option value="">Whole batch</option>${plants.map(pl=>`<option value="${pl.id}" ${pl.id===e.plant?"selected":""}>${esc(pl.name)}</option>`).join("")}</select></label>
       ${ENTRY_FIELDS.map(([k,l,u,t]) => { const val = e[k]==null?"":(t==="len"?cmTo(e[k]):t==="temp"?cTo(e[k]):e[k]);
-        return `<label class="f">${l} ${(typeof u==="function"?u():u)?"("+(typeof u==="function"?u():u)+")":""}<input type="number" step="any" data-k="${k}" data-t="${t}" value="${val}"></label>`; }).join("")}
+        return `<label class="f">${l} ${(typeof u==="function"?u():u)?"("+(typeof u==="function"?u():u)+")":""}<input type="number" step="any" data-k="${k}" data-t="${t}" value="${val}"><span class="tiny tgt" data-tg="${k}"></span></label>`; }).join("")}
     </div>
+    <div class="tiny muted" style="margin-top:6px">Targets are general guidelines for the selected stage${p.medium?` and ${esc(p.medium)} medium`:""} (set the medium in the Project tab).</div>
     <div class="h-label" style="margin:14px 0 6px">Actions</div>
-    <div class="chips" id="e-acts">${ACTIONS.map(a=>`<span class="chip ${e.actions.includes(a)?"on":""}" data-a="${a}">${a}</span>`).join("")}</div>
+    <div class="chips" id="e-acts">${ACTIONS.map(a=>`<span class="chip ${e.actions.includes(a)?"on":""}" data-a="${a}" ${chipStyle(actionColor(p,a))}>${actionColor(p,a)?"● ":""}${a}</span>`).join("")}</div>
+    <div class="h-label" style="margin:14px 0 6px">Photos</div>
+    <div class="thumbs" id="e-photos"></div>
+    <div class="row" style="margin-top:6px"><button class="btn sm" id="e-addph">📷 Add photo</button><span class="tiny muted">Stored on this device, resized to save space.</span></div>
+    <details style="margin-top:12px"><summary class="h-label" style="cursor:pointer">Problems spotted ${probs.size?`(${probs.size})`:""}</summary>
+      <div class="chips" id="e-probs" style="margin-top:8px">${REF.map(r=>`<span class="chip ${probs.has(r.id)?"on":""}" data-pr="${r.id}">${esc(r.name)}</span>`).join("")}</div>
+      <div class="tiny muted" style="margin-top:4px">Tagging a problem links this entry to the grow reference (symptoms, causes, prevention).</div></details>
     <label class="f" style="margin-top:12px">Notes<textarea id="e-note" placeholder="Observations, training, problems, smells…">${esc(e.note)}</textarea></label>
     <div class="modal-actions">${isNew?"":`<button class="btn danger" id="e-del">Delete</button>`}<button class="btn ghost" data-close>Cancel</button><button class="btn primary" id="e-save">Save</button></div>`);
+  const updT = () => { const stg = $("#e-stage",m).value;
+    $$("[data-k]",m).forEach(i => { const k = i.dataset.k, r = targetFor(p,k,stg), lab = $(`[data-tg="${k}"]`,m); if(!lab) return;
+      if(!r){ lab.textContent = ""; i.classList.remove("bad"); return; }
+      const v0 = num(i.value), v = v0==null?null:(i.dataset.t==="temp"?toC(v0):v0);
+      const bad = v!=null && (v<r[0]||v>r[1]); i.classList.toggle("bad", bad); lab.textContent = (bad?"⚠ outside ":"target ") + rangeText(k,r); lab.style.color = bad?"var(--bad)":"var(--dim)"; }); };
+  $$("[data-k]",m).forEach(i => i.oninput = updT); $("#e-stage",m).onchange = updT; updT();
+  const drawPh = () => { const h = $("#e-photos",m); h.innerHTML = photos.length ? photos.map(pid=>`<div class="thumb"><img data-pid="${pid}"><button class="thumb-x" data-rm="${pid}">✕</button></div>`).join("") : `<span class="tiny muted">No photos.</span>`;
+    loadThumbs(h); $$("[data-rm]",h).forEach(b => b.onclick = () => { photos.splice(photos.indexOf(b.dataset.rm),1); drawPh(); }); };
+  drawPh();
+  $("#e-addph",m).onclick = () => { const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*"; inp.multiple = true;
+    inp.onchange = async () => { for(const f of inp.files){ try{ const d = await compressImage(f); const id = uid("ph"); await PDB.put(id,d); photos.push(id); }catch(err){ toast("Couldn't add a photo"); } } drawPh(); sfx.ok(); };
+    inp.click(); };
   $$("#e-acts .chip",m).forEach(c => c.onclick = () => { c.classList.toggle("on"); sfx.toggle(c.classList.contains("on")); });
+  $$("#e-probs .chip",m).forEach(c => c.onclick = () => { c.classList.toggle("on"); const id = c.dataset.pr; c.classList.contains("on")?probs.add(id):probs.delete(id); sfx.toggle(c.classList.contains("on")); });
   $("#e-save",m).onclick = () => {
     e.date = new Date($("#e-date",m).value).toISOString(); e.stage = $("#e-stage",m).value; e.plant = $("#e-plant",m).value || null;
     $$("[data-k]",m).forEach(i => { const v = num(i.value); e[i.dataset.k] = v==null?null:(i.dataset.t==="len"?toCm(v):i.dataset.t==="temp"?toC(v):v); });
-    e.actions = $$("#e-acts .chip.on",m).map(c=>c.dataset.a); e.note = $("#e-note",m).value;
+    e.actions = $$("#e-acts .chip.on",m).map(c=>c.dataset.a); e.note = $("#e-note",m).value; e.photos = photos.slice(); e.problems = [...probs];
     if(isNew){ p.entries.push(e); (p.timers||[]).forEach(t => { if(t.kind==="since" && e.actions.includes(t.action) && new Date(e.date) > new Date(t.date)) t.date = e.date; }); }
     p.updated = Date.now(); save(); closeModal(); sfx.ok(); render(); };
-  const del = $("#e-del",m); if(del) del.onclick = () => { p.entries = p.entries.filter(x=>x!==e); save(); closeModal(); sfx.close(); render(); };
+  const del = $("#e-del",m); if(del) del.onclick = () => { if(!confirm("Delete this entry?")) return; (e.photos||[]).forEach(pid=>PDB.del(pid)); p.entries = p.entries.filter(x=>x!==e); save(); closeModal(); sfx.close(); render(); };
 }
+
+/* ---------- grow reference ---------- */
+function openReference(id){
+  const REF = window.BBG_REFERENCE || [], SRC = window.BBG_REF_SOURCES || {};
+  const r = REF.find(x=>x.id===id); if(!r) return;
+  const li = arr => `<ul class="ref-ul">${arr.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`;
+  modal(`<div class="h-label">${r.kind==="pest"?"Pest":r.kind==="disease"?"Disease":"Grow problem"} · general guidance, not a diagnosis</div><h2 style="margin:4px 0">${esc(r.name)}</h2><div class="tiny muted mono">${esc(r.cause)}</div>
+    <div class="h-label" style="margin:14px 0 4px;color:var(--accent)">What you see</div>${li(r.symptoms)}
+    <div class="h-label" style="margin:12px 0 4px;color:var(--accent)">What favors it</div>${li(r.favored)}
+    <div class="h-label" style="margin:12px 0 4px;color:var(--accent)">When to watch</div><div class="small">${esc(r.when)}</div>
+    <div class="h-label" style="margin:12px 0 4px;color:var(--accent)">Prevent &amp; respond</div>${li(r.prevent)}
+    ${r.sources.length?`<div class="tiny muted" style="margin-top:12px">Sources: ${r.sources.map(s=>SRC[s]?(SRC[s].url?`<a href="${esc(SRC[s].url)}" target="_blank" style="color:var(--accent2)">${esc(SRC[s].title)}</a>`:esc(SRC[s].title)):"").join(" · ")}</div>`:""}
+    <div class="modal-actions"><button class="btn ghost" id="rf-all">All problems</button><button class="btn primary" data-close>Close</button></div>`);
+  $("#rf-all").onclick = openReferenceList;
+}
+function openReferenceList(){
+  const REF = window.BBG_REFERENCE || [];
+  const m = modal(`<h2>Grow reference</h2><div class="small muted">Pests, diseases and common problems — symptoms, causes and prevention. General guidance, not a diagnosis.</div>
+    <div class="row" style="margin:12px 0"><input type="search" id="rl-q" placeholder="Search symptoms or names…" style="flex:1"><div class="chips">${[["all","All"],["disease","Diseases"],["pest","Pests"],["abiotic","Problems"]].map(([k,l],i)=>`<span class="chip ${i?"":"on"}" data-k="${k}">${l}</span>`).join("")}</div></div>
+    <div class="list" id="rl-list"></div><div class="modal-actions"><button class="btn primary" data-close>Close</button></div>`);
+  let kind = "all";
+  const draw = () => { const q = $("#rl-q",m).value.toLowerCase(); const l = $("#rl-list",m); l.innerHTML = "";
+    REF.filter(r => (kind==="all"||r.kind===kind) && (!q || JSON.stringify(r).toLowerCase().includes(q))).forEach(r => {
+      const row = el(`<div class="li" style="cursor:pointer"><span class="tag ${r.kind==="pest"?"":"a"}">${r.kind}</span><div class="grow"><div class="t">${esc(r.name)}</div><div class="tiny muted">${esc(r.symptoms[0])}</div></div><span class="muted">›</span></div>`);
+      row.onclick = () => openReference(r.id); l.appendChild(row); }); };
+  $("#rl-q",m).oninput = draw; $$("[data-k]",m).forEach(c => c.onclick = () => { $$("[data-k]",m).forEach(x=>x.classList.remove("on")); c.classList.add("on"); kind = c.dataset.k; draw(); });
+  draw();
+}
+
 function openPlants(p){
   p.plants = p.plants||[];
   const m = modal(`<h2>Plants</h2><div class="small muted">Track the batch as one, or split it into individual plants (pheno hunts). Entries can target the batch or one plant.</div>
@@ -913,7 +1043,7 @@ function renderNetwork(body, p){
       ctx.stroke();
       if(tree) arrow(x2, y2-30*dpr, x2, y2, rad(l.b), 4.5*dpr*Math.min(1.2,Math.sqrt(k)), col);
       else arrow(x1,y1,x2,y2, rad(l.b), (hot?4.5:3.5)*dpr*Math.min(1.2,Math.sqrt(k)), col);
-      if(hot && !low && !tree){ const t = ((NET.t*0.012) + (ax*.001)) % 1; ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(x1+(x2-x1)*t, y1+(y2-y1)*t, 2.2*dpr, 0, 7); ctx.fill(); }
+      if(hot && !low && !tree){ const t = ((NET.t*0.012) + (ax*.001)) % 1; ctx.fillStyle = INK(); ctx.beginPath(); ctx.arc(x1+(x2-x1)*t, y1+(y2-y1)*t, 2.2*dpr, 0, 7); ctx.fill(); }
     }
     // nodes
     const trait = TRAITS[f.trait];
@@ -921,13 +1051,13 @@ function renderNetwork(body, p){
       const c = n.s ? trait.color(n.s) : "#5c6b75"; const dim = !inLine(n);
       ctx.globalAlpha = dim ? .12 : (n.ghost?.55:1);
       if(!low && !dim){ ctx.shadowColor = c; ctx.shadowBlur = (n===sel?24:10)*dpr; }
-      ctx.fillStyle = n.ghost ? "rgba(0,0,0,.5)" : c; ctx.beginPath(); ctx.arc(x,y,r,0,7); ctx.fill();
+      ctx.fillStyle = n.ghost ? SURF() : c; ctx.beginPath(); ctx.arc(x,y,r,0,7); ctx.fill();
       ctx.shadowBlur = 0;
       if(n.ghost){ ctx.strokeStyle = c; ctx.setLineDash([3*dpr,3*dpr]); ctx.lineWidth = 1.2*dpr; ctx.stroke(); ctx.setLineDash([]); }
       if(n.s && n.s.source==="user"){ ctx.strokeStyle = `rgba(${rgb},.95)`; ctx.lineWidth = 2*dpr; ctx.beginPath(); ctx.arc(x,y,r+3*dpr,0,7); ctx.stroke(); }
-      if(n.s && get(n.s,"user_fields.potential_crossing")){ ctx.strokeStyle = "#fff"; ctx.lineWidth = 1*dpr; ctx.beginPath(); ctx.arc(x,y,r+6*dpr,0,7); ctx.stroke(); }
-      if(n===sel){ ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5*dpr; const pr = r + (8 + Math.sin(NET.t*.08)*3)*dpr; ctx.beginPath(); ctx.arc(x,y,pr,0,7); ctx.stroke(); }
-      if((f.labels || tree) && (tree || k>.7 || n.kids>2 || n===sel || n===NET.hover) && !dim){ ctx.globalAlpha = .92; ctx.fillStyle = "#dfe9ef"; ctx.font = `${(tree?12:11)*dpr}px ui-monospace,Menlo,Consolas,monospace`; ctx.textAlign="center"; ctx.fillText(n.name, x, y + r + 14*dpr); }
+      if(n.s && get(n.s,"user_fields.potential_crossing")){ ctx.strokeStyle = INK(); ctx.lineWidth = 1*dpr; ctx.beginPath(); ctx.arc(x,y,r+6*dpr,0,7); ctx.stroke(); }
+      if(n===sel){ ctx.strokeStyle = INK(); ctx.lineWidth = 1.5*dpr; const pr = r + (8 + Math.sin(NET.t*.08)*3)*dpr; ctx.beginPath(); ctx.arc(x,y,pr,0,7); ctx.stroke(); }
+      if((f.labels || tree) && (tree || k>.7 || n.kids>2 || n===sel || n===NET.hover) && !dim){ ctx.globalAlpha = .92; ctx.fillStyle = INK(); ctx.font = `${(tree?12:11)*dpr}px ui-monospace,Menlo,Consolas,monospace`; ctx.textAlign="center"; ctx.fillText(n.name, x, y + r + 14*dpr); }
       ctx.globalAlpha = 1;
     }
     $("#nf-hud",w).textContent = tree ? `FAMILY TREE · ${NET.treeSet?NET.treeSet.size:0} STRAINS · ZOOM ${k.toFixed(2)}×` : `NODES ${NET.nodes.length} · LINKS ${NET.links.length} · ZOOM ${k.toFixed(2)}× · ${NET.alpha>0?"SETTLING":"STABLE"}`;
@@ -985,8 +1115,9 @@ function renderProjectSettings(body, p){
       <label class="f">Name<input type="text" id="ps-name" value="${esc(p.name)}"></label>
       <label class="f">Environment<select id="ps-env">${["indoor","outdoor","greenhouse"].map(e=>`<option ${p.env===e?"selected":""}>${e}</option>`).join("")}</select></label>
       <label class="f">Start date<input type="date" id="ps-start" value="${p.started.slice(0,10)}"></label>
+      <label class="f">Growing medium (for pH targets)<select id="ps-med">${["soil","coco","hydro"].map(x=>`<option ${(p.medium||"soil")===x?"selected":""}>${x}</option>`).join("")}</select></label>
       <label class="row small"><label class="switch"><input type="checkbox" id="ps-lib" ${p.includeLibrary?"checked":""}><span></span></label>Include strain library in network</label>
-      <button class="btn primary" id="ps-save">Save</button></div></div>
+      <button class="btn" id="ps-plan">📅 Grow plan (stage lengths)</button><button class="btn primary" id="ps-save">Save</button></div></div>
     <div class="glass card"><div class="h-label">Link breed ⇄ grow</div><div class="small muted" style="margin:8px 0">Link this ${p.mode} project with a ${p.mode==="grow"?"breeding":"grow"} project for the same batch.</div>
       <select id="ps-link"><option value="">— not linked —</option>${others.map(o=>`<option value="${o.id}" ${p.linkedId===o.id?"selected":""}>${esc(o.name)}</option>`).join("")}</select>
       ${p.linkedId&&project(p.linkedId)?`<button class="btn sm" style="margin-top:10px" id="ps-golink">Open linked project →</button>`:""}</div>
@@ -994,13 +1125,14 @@ function renderProjectSettings(body, p){
       <div class="row"><button class="btn" id="ps-exp">⇩ Export project</button></div></div>
     <div class="glass card"><div class="h-label">Danger zone</div><div class="row" style="margin-top:10px"><button class="btn danger" id="ps-del">Delete project</button></div></div></div>`);
   body.appendChild(w);
-  $("#ps-save",w).onclick = () => { p.name = $("#ps-name",w).value.trim()||p.name; p.env = $("#ps-env",w).value; p.started = new Date($("#ps-start",w).value+"T12:00:00").toISOString(); p.includeLibrary = $("#ps-lib",w).checked;
+  $("#ps-save",w).onclick = () => { p.name = $("#ps-name",w).value.trim()||p.name; p.env = $("#ps-env",w).value; p.medium = $("#ps-med",w).value; p.started = new Date($("#ps-start",w).value+"T12:00:00").toISOString(); p.includeLibrary = $("#ps-lib",w).checked;
     if(p.netFilters) p.netFilters.src = p.includeLibrary?"all":"user"; p.updated = Date.now(); save(); sfx.ok(); toast("Saved"); render(); };
   $("#ps-link",w).onchange = e => { const old = p.linkedId && project(p.linkedId); if(old) old.linkedId = null;
     p.linkedId = e.target.value || null; const n = p.linkedId && project(p.linkedId); if(n){ if(n.linkedId && project(n.linkedId)) project(n.linkedId).linkedId = null; n.linkedId = p.id; }
     save(); sfx.ok(); render(); };
   const gl = $("#ps-golink",w); if(gl) gl.onclick = () => go({view:"project", id:p.linkedId});
   $("#ps-exp",w).onclick = () => exportProjects([p]);
+  $("#ps-plan",w).onclick = () => openPlan(p);
   $("#ps-del",w).onclick = () => { if(!confirm(`Delete "${p.name}"? Export a backup first if unsure.`)) return; S.projects = S.projects.filter(x=>x!==p); S.projects.forEach(x=>{ if(x.linkedId===p.id) x.linkedId=null; }); save(); go({view:"home"}); };
 }
 
@@ -1011,6 +1143,7 @@ function openSettings(){
     <div class="h-label" style="margin:14px 0 8px">Theme</div>
     <div class="theme-swatches">${THEMES.map(t=>`<button class="sw ${st.theme===t.id?"on":""}" data-t="${t.id}"><i style="background:${t.color};box-shadow:0 0 12px ${t.color}"></i><span class="small">${t.name}</span></button>`).join("")}</div>
     <div class="form-grid" style="margin-top:16px">
+      <label class="f">Mode<select id="st-mode"><option value="dark" ${(st.mode||"dark")==="dark"?"selected":""}>Dark</option><option value="light" ${st.mode==="light"?"selected":""}>Light</option><option value="auto" ${st.mode==="auto"?"selected":""}>Auto (match device)</option></select></label>
       <label class="f">HUD intensity<select id="st-hud">${["clean","balanced","full"].map(h=>`<option ${st.hud===h?"selected":""}>${h}</option>`).join("")}</select></label>
       <label class="f">Units<select id="st-units"><option value="metric" ${st.units==="metric"?"selected":""}>Metric (cm, °C)</option><option value="imperial" ${st.units==="imperial"?"selected":""}>Imperial (in, °F)</option></select></label>
       <label class="f">Sound volume<input type="range" min="0" max="1" step=".05" id="st-vol" value="${st.volume}"></label>
@@ -1024,10 +1157,11 @@ function openSettings(){
     <div class="h-label" style="margin-bottom:8px">Data</div>
     <div class="row"><button class="btn" id="st-exp">⇩ Export everything</button><button class="btn" id="st-imp">⇪ Import file</button><button class="btn" id="st-tpl">⇩ AI strain template</button><button class="btn" id="st-siri">🎙 Siri / voice setup</button></div>
     <div class="tiny muted" style="margin-top:8px">All data stays on this device. Back up regularly with Export.</div>
-    <hr class="sep"><div class="row"><button class="btn danger" id="st-reset">Erase all data</button><span class="tiny muted mono">BlackBoxGreens · v0.2.0</span></div>
+    <hr class="sep"><div class="row"><button class="btn danger" id="st-reset">Erase all data</button><span class="tiny muted mono">BlackBoxGreens · v0.3.1</span></div>
     <div class="modal-actions"><button class="btn primary" data-close>Done</button></div>`, render);
   $$(".sw",m).forEach(b => b.onclick = () => { st.theme = b.dataset.t; $$(".sw",m).forEach(x=>x.classList.remove("on")); b.classList.add("on"); applySettings(); save(); sfx.ok(); });
   $("#st-hud",m).onchange = e => { st.hud = e.target.value; applySettings(); save(); };
+  $("#st-mode",m).onchange = e => { st.mode = e.target.value; applySettings(); save(); sfx.ok(); };
   $("#st-units",m).onchange = e => { st.units = e.target.value; save(); };
   $("#st-vol",m).oninput = e => { st.volume = +e.target.value; save(); sfx.tap(); };
   $("#st-snd",m).onchange = e => { st.sound = e.target.checked; save(); sfx.toggle(true); };
@@ -1055,11 +1189,14 @@ function openSiriHelp(){
 
 /* ============================ IMPORT / EXPORT ============================ */
 function exportStrainsFile(list){ return {bbg_export:1, kind:"strains", app:"BlackBoxGreens", exported:new Date().toISOString(), strains:list}; }
-function exportProjects(list, everything){
+async function exportProjects(list, everything){
   const strainIds = new Set();
   const data = {bbg_export:1, kind: everything?"all":"project", app:"BlackBoxGreens", exported:new Date().toISOString(),
     projects: list, strains: everything ? S.strains.filter(s=>s.source==="user") : S.strains.filter(s => s.source==="user" && (s.projectId && list.some(p=>p.id===s.projectId)))};
-  if(everything) data.settings = S.settings;
+  if(everything){ data.settings = S.settings; data.vault = S.vault||[]; }
+  const pids = list.flatMap(p => (p.entries||[]).flatMap(e => e.photos||[]));
+  if(pids.length && confirm(`Include ${pids.length} photo(s)? This makes the file much bigger. OK = include, Cancel = data only.`)){
+    data.photos = {}; for(const id of pids){ const d = await PDB.get(id); if(d) data.photos[id] = d; } }
   const name = everything ? `blackboxgreens-backup-${todayISO()}.json` : `blackboxgreens-${list[0].name.replace(/[^a-z0-9]+/gi,"-").toLowerCase()}-${todayISO()}.json`;
   download(name, JSON.stringify(data,null,2)); sfx.ok(); toast("Exported " + name);
 }
@@ -1075,9 +1212,9 @@ function importData(o){
     if(!o.strains.length) return "No strains in that file yet — fill it with your AI first";
     let n = 0; o.strains.forEach(s => { stripGuides(s); const existing = findStrainByName(get(s,"identity.name"));
       const sources = (o.sources||[]).filter(src => JSON.stringify(s).includes(`"${src.id}"`));
-      const rec = Object.assign(s, {id: existing&&existing.source==="user"?existing.id:uid("st"), source:"user", updated:Date.now(), _sources:sources, _meta:o.meta||null});
-      rec.user_fields = Object.assign({tags:[],potential_crossing:false,personal_notes:null}, rec.user_fields||{});
-      if(existing && existing.source==="user") Object.assign(existing, rec); else S.strains.push(rec); n++; });
+      const rec = Object.assign(s, {id: existing?existing.id:uid("st"), source:"user", updated:Date.now(), _sources:sources, _meta:o.meta||null, _researched:true});
+      rec.user_fields = Object.assign({tags:[],potential_crossing:false,personal_notes:null}, existing?existing.user_fields:{}, (s.user_fields&&s.user_fields.tags&&s.user_fields.tags.length)?s.user_fields:{});
+      if(existing){ Object.keys(existing).forEach(k=>delete existing[k]); Object.assign(existing, rec); } else S.strains.push(rec); n++; });
     return `Imported ${n} strain(s)`;
   }
   // 2) single strain object or array
@@ -1085,12 +1222,14 @@ function importData(o){
   if(Array.isArray(o) && o[0] && o[0].identity){ return importData({_blackbox_greens:{}, strains:o}); }
   // 3) BlackBoxGreens export (merge)
   if(o.bbg_export){
+    if(o.photos) Object.entries(o.photos).forEach(([id,d]) => PDB.put(id,d));
+    if(Array.isArray(o.vault)){ S.vault = S.vault||[]; o.vault.forEach(v => { if(!S.vault.some(x=>x.id===v.id)) S.vault.push(v); }); }
     let np=0, ne=0, ns=0;
     (o.strains||[]).forEach(s => { const ex = strainById(s.id); if(!ex){ S.strains.push(JSON.parse(JSON.stringify(s))); ns++; } else if((s.updated||0) > (ex.updated||0)){ Object.assign(ex,s); ns++; } });
     (o.projects||[]).forEach(p => { const ex = project(p.id);
       if(!ex){ S.projects.push(JSON.parse(JSON.stringify(p))); np++; return; }
       ["entries","timers","crosses","plants"].forEach(k => { const have = new Map((ex[k]||[]).map(x=>[x.id,x])); (p[k]||[]).forEach(x => { if(!have.has(x.id)){ (ex[k]=ex[k]||[]).push(JSON.parse(JSON.stringify(x))); ne++; } }); });
-      if((p.updated||0) > (ex.updated||0)){ ["name","env","stage","stageDates","started"].forEach(k => ex[k] = p[k]); }
+      if((p.updated||0) > (ex.updated||0)){ ["name","env","medium","stage","stageDates","started","cure","pheno"].forEach(k => { if(p[k]!==undefined) ex[k] = p[k]; }); }
       ex.updated = Math.max(ex.updated||0, p.updated||0); });
     return `Merged: ${np} new project(s), ${ne} new item(s), ${ns} strain(s)`;
   }
@@ -1158,6 +1297,8 @@ const TEMPLATE = (TEMPLATE_FILE && TEMPLATE_FILE.strain_template) || {
 
 /* ============================ HUB v2 (interactive holographic rings) ============================ */
 const SERIES = ["#3aa8e0","#c98420","#26b07a","#a964e8","#e8557a"]; // validated categorical order (dark surface)
+function actionColor(p, action){ const ts = (p && p.timers) || []; const i = ts.findIndex(t => t.action===action || (!t.action && (t.label||"").toLowerCase()===action)); return i<0 ? null : SERIES[i % SERIES.length]; }
+const chipStyle = c => c ? `style="border-color:${c};color:${c};box-shadow:0 0 8px ${c}40"` : "";
 function stagesFor(p){ return p.mode==="breed"?["planning","pollinating","seeding","harvested","stored"]:STAGES; }
 function renderHub(body, p){
   const timers = p.timers || [];
@@ -1230,7 +1371,7 @@ function renderHub(body, p){
    <g class="holo">
      <ellipse cx="${C}" cy="${C+150}" rx="250" ry="62" class="holo-disc" />
      <ellipse cx="${C}" cy="${C+150}" rx="250" ry="62" class="holo-dash d1" />
-     <ellipse cx="${C}" cy="${C+150}" rx="200" ry="48" class="holo-dots" />
+     <ellipse cx="${C}" cy="${C+150}" rx="200" ry="48" class="holo-dash d3" />
      <ellipse cx="${C}" cy="${C-150}" rx="190" ry="44" class="holo-dash d2" />
      <ellipse cx="${C}" cy="${C}" rx="292" ry="292" class="holo-orbit" />
    </g>`;
@@ -1241,7 +1382,7 @@ function renderHub(body, p){
   stages.forEach((s,i) => { const a0 = i/n*Math.PI*2 - Math.PI/2 + gap, a1 = (i+1)/n*Math.PI*2 - Math.PI/2 - gap, on = i<=si;
     svg += `<g class="hseg ${i===si?"cur":""}" data-stage="${s}">
       <path d="${arcD(C,C,SR,a0,a1)}" fill="none" stroke="transparent" stroke-width="34"/>
-      <path d="${arcD(C,C,SR,a0,a1)}" fill="none" stroke="${on?"var(--accent)":"rgba(255,255,255,.13)"}" stroke-width="${i===si?8:on?5:4}" stroke-linecap="round" ${on?'filter="url(#hglow)"':""} class="hseg-arc"/>`;
+      <path d="${arcD(C,C,SR,a0,a1)}" fill="none" stroke="${on?"var(--accent)":"var(--line)"}" stroke-width="${i===si?8:on?5:4}" stroke-linecap="round" ${on?'filter="url(#hglow)"':""} class="hseg-arc"/>`;
     const am = (a0+a1)/2, tr = 275, bottom = Math.sin(am) > 0.2, pa0 = bottom?a1:a0, pa1 = bottom?a0:a1;
     svg += `<path id="hsp${i}" d="M${C+tr*Math.cos(pa0)} ${C+tr*Math.sin(pa0)} A${tr} ${tr} 0 0 ${bottom?0:1} ${C+tr*Math.cos(pa1)} ${C+tr*Math.sin(pa1)}" fill="none"/>
       <text fill="${i===si?"var(--accent2)":"var(--dim)"}" font-size="11" font-family="var(--mono)" letter-spacing="2" dominant-baseline="middle" style="pointer-events:none"><textPath href="#hsp${i}" startOffset="50%" text-anchor="middle">${s.toUpperCase()}</textPath></text></g>`; });
@@ -1249,16 +1390,19 @@ function renderHub(body, p){
   shown.forEach((t,i) => { const r = 200 - i*27, s = timerState(t), f = clamp(s.frac,0,1), col = s.over?"var(--bad)":SERIES[i % SERIES.length];
     svg += `<g class="htimer ${s.over?"over":""}" data-t="${i}">
       <circle cx="${C}" cy="${C}" r="${r}" fill="none" stroke="transparent" stroke-width="24"/>
-      <circle cx="${C}" cy="${C}" r="${r}" fill="none" stroke="rgba(255,255,255,.06)" stroke-width="12"/>
+      <circle cx="${C}" cy="${C}" r="${r}" fill="none" stroke="${col}" stroke-opacity=".22" stroke-width="12"/>
+      <circle cx="${C}" cy="${C-r}" r="4" fill="${col}"/>
       ${f>0?`<path d="${arcD(C,C,r,-Math.PI/2,-Math.PI/2+Math.max(.02,f)*Math.PI*2*.9999)}" fill="none" stroke="${col}" stroke-width="12" stroke-linecap="round" filter="url(#hglow)" class="htimer-arc"/>`:""}
-      <text x="${C-10}" y="${C-r}" text-anchor="end" dominant-baseline="middle" fill="var(--text)" font-size="10.5" font-family="var(--mono)" letter-spacing="1" style="pointer-events:none;paint-order:stroke" stroke="rgba(0,0,0,.7)" stroke-width="3">${esc(t.label.toUpperCase())} · ${Math.abs(s.value)}D</text></g>`; });
+      <text x="${C-10}" y="${C-r}" text-anchor="end" dominant-baseline="middle" fill="var(--text)" font-size="10.5" font-family="var(--mono)" letter-spacing="1" style="pointer-events:none;paint-order:stroke" stroke="var(--surface)" stroke-width="3">${esc(t.label.toUpperCase())} · ${Math.abs(s.value)}D</text></g>`; });
   const cr = Math.max(56, 200 - shown.length*27 - 12);
+  const WI = warpInfo(p);
   svg += `<g class="hcore-btn" id="hcore-btn"><circle cx="${C}" cy="${C}" r="${cr}" fill="url(#hcore)" stroke="var(--accent)" stroke-opacity=".45"/>
-     <circle cx="${C}" cy="${C}" r="${cr-8}" fill="rgba(0,0,0,.35)" stroke="var(--accent)" stroke-opacity=".15" stroke-dasharray="2 6"/>
+     <circle cx="${C}" cy="${C}" r="${cr-8}" fill="var(--surface)" fill-opacity=".5" stroke="var(--accent)" stroke-opacity=".15" stroke-dasharray="2 6"/>
      <text x="${C}" y="${C-cr*0.42}" text-anchor="middle" fill="var(--dim)" font-size="11" font-family="var(--mono)" letter-spacing="3">DAY</text>
      <text x="${C}" y="${C+cr*0.18}" text-anchor="middle" fill="var(--accent)" font-size="${Math.min(56,cr*0.75)}" font-family="var(--mono)" filter="url(#hglow)">${day}</text>
      <text x="${C}" y="${C+cr*0.5}" text-anchor="middle" fill="var(--dim)" font-size="10" font-family="var(--mono)" letter-spacing="2">${(p.stage||"").toUpperCase()}${stageDay!=null?" · D"+stageDay:""}</text>
-     <text x="${C}" y="${C+cr*0.72}" text-anchor="middle" fill="var(--accent2)" font-size="9" font-family="var(--mono)" letter-spacing="2" opacity=".8">TAP TO LOG</text></g></svg>`;
+     <text x="${C}" y="${C+cr*0.72}" text-anchor="middle" fill="var(--accent2)" font-size="9" font-family="var(--mono)" letter-spacing="2" opacity=".8">TAP TO LOG</text></g>
+     ${warpSVG(C, C-150, 190, 44, WI.days, "days")}${warpSVG(C, C+150, 250, 62, WI.weeks, "weeks")}${warpSVG(C, C+150, 200, 48, WI.stage, "stage")}</svg>`;
   wrap.innerHTML = svg;
   $("#hub-legend",w).innerHTML = shown.length ? shown.map((t,i)=>{ const s = timerState(t), col = s.over?"var(--bad)":SERIES[i%SERIES.length]; return `<span class="lg"><span class="dot" style="color:${col};background:${col}"></span>${esc(t.label)}</span>`; }).join("") + (timers.length>5?`<span class="tiny muted">+${timers.length-5} more in list</span>`:"") : `<span class="tiny muted">Add a timer to see rings</span>`;
 
@@ -1296,7 +1440,7 @@ function renderHub(body, p){
     const R = el(`<div class="hub-radial"></div>`);
     const N = ACTIONS.length;
     ACTIONS.forEach((a,i) => { const ang = i/N*Math.PI*2 - Math.PI/2, rx = 50 + Math.cos(ang)*34, ry = 50 + Math.sin(ang)*34;
-      const b = el(`<button class="chip rad-chip" style="left:${rx}%;top:${ry}%">${a}</button>`);
+      const ac = actionColor(p,a); const b = el(`<button class="chip rad-chip" style="left:${rx}%;top:${ry}%;${ac?`border-color:${ac};color:${ac}`:""}">${ac?"● ":""}${a}</button>`);
       b.onclick = ev => { ev.stopPropagation(); b.classList.toggle("on"); sfx.toggle(b.classList.contains("on")); b.classList.contains("on")?sel.add(a):sel.delete(a); go.textContent = sel.size?`LOG ${sel.size}`:"LOG"; };
       R.appendChild(b); });
     const go = el(`<button class="rad-go">LOG</button>`);
@@ -1305,6 +1449,19 @@ function renderHub(body, p){
     const x = el(`<button class="icon-btn rad-x">✕</button>`); x.onclick = ev => { ev.stopPropagation(); R.remove(); sfx.close(); };
     R.append(go, full, x); $(".hub-svg-wrap", core).appendChild(R); sfx.open();
   };
+  // warps
+  $$(".warp", wrap).forEach(g => { g.onmouseenter = () => { g.classList.add("hover"); sfx.hover(); }; g.onmouseleave = () => g.classList.remove("hover");
+    g.onclick = e => { e.stopPropagation(); const k = g.dataset.warp, wi = WI[k];
+      const names = {days:"Days warp", weeks:"Weeks warp", stage:"Stage warp"}, desc = {days:"The top warp: one dot per day of the current grow week.", weeks:"The big bottom warp: one dot per week of the whole planned grow. The ringed dot is the planned harvest week.", stage:"The inner bottom warp: dots for the planned length of the current stage. It resets when you change stage."};
+      const pct = Math.min(100, Math.round(Math.min(wi.cur,wi.n)/wi.n*100));
+      const d = pop(`<div class="h-label">${names[k]}</div><div style="font-size:17px;font-weight:600;margin-top:6px">${esc(wi.label)}</div>
+        <div class="bar" style="margin:10px 0"><i style="width:${pct}%"></i></div><div class="tiny muted">${desc[k]}<br>Plan from: ${esc(WI.plan.src)} — seedling ${WI.plan.seedW} wk · veg ${WI.plan.vegW} wk · flower ${WI.plan.flowerW} wk.</div>
+        <div class="row" style="margin-top:12px"><button class="btn sm" data-plan>⚙ Edit plan</button><button class="btn sm ghost" data-x>Close</button></div>`);
+      $("[data-x]",d).onclick = () => d.remove(); $("[data-plan]",d).onclick = () => openPlan(p); }; });
+  // pillars card (left column)
+  $("#hub-next",w).after(pillarCard(p, x => { const d = pop(`<div class="h-label">${esc(x.label)} pillar</div><div class="stat" style="margin:6px 0">${x.pct==null?"—":x.pct+"%"}</div><div class="tiny muted">${esc(x.hint)}${x.n?` · based on ${x.n} ${x.label==="Care"?"timers":"readings"}`:""}</div>
+      ${x.bad.length?`<div class="h-label" style="margin-top:10px;color:var(--bad)">Off target</div><ul class="ref-ul">${x.bad.slice(0,8).map(b=>`<li>${esc(b)}</li>`).join("")}</ul>`:x.pct==null?`<div class="small" style="margin-top:8px">${x.label==="Care"?"Add a \"days since\" timer with a target (e.g. water every 2 days).":"Log readings in the Diary to score this."}</div>`:`<div class="small" style="margin-top:8px;color:var(--good)">All on target 👍</div>`}
+      <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn sm ghost" data-x>Close</button></div>`); $("[data-x]",d).onclick = () => d.remove(); }));
   // help
   const help = () => { const d = pop(`<div class="h-label">How the Hub works</div>
     <div class="small" style="line-height:1.7;margin-top:8px">
@@ -1312,11 +1469,23 @@ function renderHub(body, p){
     <b class="accent">Outer ring</b> — stages. <b>Tap a stage</b> to move the project to it.<br>
     <b class="accent">Colored rings</b> — your timers, filling as days pass. <b>Tap a ring</b> for details and <b>✓ Done</b>. <span style="color:var(--bad)">Red pulsing</span> = overdue.<br>
     <b>Days since</b> timers count up and reset when you log their action. <b>Countdowns</b> count down to a date (📅 adds it to your calendar).<br>
+    <b class="accent">Warps</b> (dotted rings) — grow progress. Top = days of this week · big bottom = weeks of the whole grow (ringed dot = harvest) · inner bottom = days of the current stage. Lit = done, pulsing = now. Tap one for details.<br>
+    <b class="accent">Pillars</b> — Climate, Feeding and Care scores from your diary and timers.<br>
     <b class="accent">Side panels</b> — your timers list, what's next, and live mini-charts from your diary.</div>
     <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn sm primary" data-ok>Got it</button></div>`, "wide");
     $("[data-ok]",d).onclick = () => { d.remove(); S.settings.hubHintSeen = true; save(); sfx.ok(); }; };
   $("#hub-help",w).onclick = help;
   if(!S.settings.hubHintSeen) setTimeout(help, 300);
+}
+function openPlan(p){
+  const pl = growPlan(p);
+  const m = modal(`<h2>Grow plan</h2><div class="small muted">Sets how long each stage should take. Used by the warps on the Hub. A countdown named "Harvest" overrides the total length.</div>
+    <div class="form-grid" style="margin-top:12px">
+      <label class="f">Seedling (weeks)<input type="number" min="0" id="pl-s" value="${pl.seedW}"></label>
+      <label class="f">Veg (weeks)<input type="number" min="0" id="pl-v" value="${pl.vegW}"></label>
+      <label class="f">Flower (weeks)<input type="number" min="1" id="pl-f" value="${(p.plan&&p.plan.flowerWeeks)||""}" placeholder="${pl.flowerW} (${esc(pl.src)})"></label></div>
+    <div class="modal-actions"><button class="btn ghost" data-close>Cancel</button><button class="btn primary" id="pl-ok">Save</button></div>`);
+  $("#pl-ok",m).onclick = () => { p.plan = {seedlingWeeks:num($("#pl-s",m).value)??2, vegWeeks:num($("#pl-v",m).value)??4, flowerWeeks:num($("#pl-f",m).value)}; save(); closeModal(); sfx.ok(); render(); };
 }
 function arcD(cx,cy,r,a0,a1){ const x0=cx+r*Math.cos(a0), y0=cy+r*Math.sin(a0), x1=cx+r*Math.cos(a1), y1=cy+r*Math.sin(a1), large = (a1-a0) > Math.PI ? 1:0;
   return `M${x0.toFixed(2)} ${y0.toFixed(2)} A${r} ${r} 0 ${large} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`; }
@@ -1375,17 +1544,18 @@ function lineChart(host, {series, xLabel, yLabel, xFmt=v=>v, yFmt=v=>v, height=3
     const d = pts.map((p,i)=>(i?"L":"M")+X(p.x).toFixed(1)+" "+Y(p.y).toFixed(1)).join(" ");
     if(area && pts.length>1) g += `<path d="${d} L${X(pts[pts.length-1].x)} ${H-m.b} L${X(pts[0].x)} ${H-m.b}Z" fill="${s.color}" opacity=".12"/>`;
     g += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2" style="filter:drop-shadow(0 0 4px ${s.color})"/>`;
-    pts.forEach(p => g += `<circle cx="${X(p.x)}" cy="${Y(p.y)}" r="4" fill="${s.color}" stroke="#0a1014" stroke-width="2"/>`); });
+    pts.forEach(p => g += `<circle cx="${X(p.x)}" cy="${Y(p.y)}" r="4" fill="${s.color}" stroke="var(--surface)" stroke-width="2"/>`); });
   g += `<line class="g-cross" x1="0" x2="0" y1="${m.t}" y2="${H-m.b}" style="display:none"/><rect x="${m.l}" y="${m.t}" width="${W-m.l-m.r}" height="${H-m.t-m.b}" fill="transparent" class="g-hit"/></svg>`;
   host.innerHTML = (series.length>1?legendHTML(series.map(s=>[s.name,s.color])):"") + `<div class="g-plot">${g}</div>`;
   const plot = $(".g-plot",host), svgEl = $("svg",plot), cross = $(".g-cross",plot);
-  $(".g-hit",plot).addEventListener("pointermove", e => { const r = svgEl.getBoundingClientRect(), sx = (e.clientX-r.left)/r.width*W;
+  const onMove = e => { const r = svgEl.getBoundingClientRect(), sx = (e.clientX-r.left)/r.width*W;
     const xv = xt[0] + (sx-m.l)/(W-m.l-m.r)*(xt[xt.length-1]-xt[0]);
     let best = null; series.forEach(s => s.pts.forEach(p => { const d = Math.abs(p.x-xv); if(!best || d<best.d) best = {d, x:p.x}; }));
     if(!best) return; cross.style.display = ""; cross.setAttribute("x1",X(best.x)); cross.setAttribute("x2",X(best.x));
     const rows = series.map(s => { const p = s.pts.find(q=>q.x===best.x); return p?`<div><span class="dot" style="display:inline-block;color:${s.color};background:${s.color};width:8px;height:8px"></span> ${esc(s.name)}: <b>${yFmt(p.y)}</b></div>`:""; }).join("");
-    showTip(plot, `<div class="tiny mono muted">${esc(xLabel||"")} ${xFmt(best.x)}</div>${rows}`, e.clientX-plot.getBoundingClientRect().left, e.clientY-plot.getBoundingClientRect().top); });
-  $(".g-hit",plot).addEventListener("pointerleave", () => { cross.style.display = "none"; hideTip(plot); });
+    showTip(plot, `<div class="tiny mono muted">${esc(xLabel||"")} ${xFmt(best.x)}</div>${rows}`, e.clientX-plot.getBoundingClientRect().left, e.clientY-plot.getBoundingClientRect().top); };
+  const hit = $(".g-hit",plot); hit.addEventListener("pointermove", onMove); hit.addEventListener("pointerdown", onMove);
+  hit.addEventListener("pointerleave", e => { if(e.pointerType==="mouse"){ cross.style.display = "none"; hideTip(plot); } });
 }
 
 /* ============================ GRAPHS TAB ============================ */
@@ -1438,7 +1608,7 @@ function gRadar(host, p, strains, head){
   chosen.forEach((s,si) => { const col = SERIES[si];
     const vals = axes.map(a => { const v = a[2](s); return v==null?null:clamp(v/a[3],0,1); });
     g += `<polygon points="${vals.map((v,i)=>pt(i,v??0).join(",")).join(" ")}" fill="${col}" fill-opacity=".16" stroke="${col}" stroke-width="2" style="filter:drop-shadow(0 0 5px ${col})"/>`;
-    vals.forEach((v,i) => { const [x,y] = pt(i,v??0); g += v==null ? "" : `<circle cx="${x}" cy="${y}" r="5" fill="${col}" stroke="#0a1014" stroke-width="2" class="g-dot" data-tip="${esc(sName(s))} · ${axes[i][1]}: ${axes[i][2](s)}"/>`; });
+    vals.forEach((v,i) => { const [x,y] = pt(i,v??0); g += v==null ? "" : `<circle cx="${x}" cy="${y}" r="5" fill="${col}" stroke="var(--surface)" stroke-width="2" class="g-dot" data-tip="${esc(sName(s))} · ${axes[i][1]}: ${axes[i][2](s)}"/>`; });
   });
   g += `</svg>`;
   const plot = el(`<div class="g-plot">${legendHTML(chosen.map((s,i)=>[sName(s),SERIES[i]]))}${g}</div>`); host.appendChild(plot);
@@ -1447,9 +1617,16 @@ function gRadar(host, p, strains, head){
   dotTips(plot);
 }
 function dotTips(plot, onClick){
-  $$(".g-dot", plot).forEach(d => { d.addEventListener("pointerenter", e => { const r = plot.getBoundingClientRect(); showTip(plot, esc(d.dataset.tip), e.clientX-r.left, e.clientY-r.top); d.classList.add("hot"); });
-    d.addEventListener("pointerleave", () => { hideTip(plot); d.classList.remove("hot"); });
-    if(onClick && d.dataset.id) d.addEventListener("click", () => onClick(d.dataset.id)); });
+  let active = null;
+  const show = (d, e, touch) => { const r = plot.getBoundingClientRect(); $$(".g-dot.hot",plot).forEach(x=>x.classList.remove("hot")); d.classList.add("hot");
+    showTip(plot, esc(d.dataset.tip) + (touch && onClick && d.dataset.id ? `<br><span class="tiny accent">Tap again to open</span>` : ""), e.clientX-r.left, e.clientY-r.top); };
+  $$(".g-dot", plot).forEach(d => {
+    d.addEventListener("pointerenter", e => { if(e.pointerType==="mouse") show(d, e, false); });
+    d.addEventListener("pointerleave", e => { if(e.pointerType==="mouse"){ hideTip(plot); d.classList.remove("hot"); } });
+    d.addEventListener("click", e => { e.stopPropagation(); const touch = !window.matchMedia("(hover:hover)").matches;
+      if(touch && active !== d){ active = d; show(d, e, true); sfx.tap(); return; }
+      active = null; if(onClick && d.dataset.id) onClick(d.dataset.id); }); });
+  plot.addEventListener("click", e => { if(!e.target.closest(".g-dot")){ active = null; hideTip(plot); $$(".g-dot.hot",plot).forEach(x=>x.classList.remove("hot")); } });
 }
 
 /* ---------- 2. Triangle (ternary) ---------- */
@@ -1474,7 +1651,7 @@ function gTriangle(host, p, strains, head){
     let [x,y] = P(d.v); const h = hashHue(sName(d.s)); x += Math.cos(h)*6; y += Math.sin(h)*6;
     const r = 6 + Math.sqrt(kids.get(norm(sName(d.s)))||0)*4, col = mode==="street" ? speciesColor(d.s) : (CHEMO[get(d.s,"chemotype.type")]||"#8aa");
     const t = d.v.reduce((a,b)=>a+b,0);
-    g += `<circle cx="${x}" cy="${y}" r="${r}" fill="${col}" fill-opacity=".85" stroke="#0a1014" stroke-width="2" class="g-dot" data-id="${d.s.id}" data-tip="${esc(sName(d.s))} — ${corners.map((c,i)=>c+" "+Math.round(d.v[i]/t*100)+"%").join(" · ")}" style="cursor:pointer"/>`;
+    g += `<circle cx="${x}" cy="${y}" r="${r}" fill="${col}" fill-opacity=".85" stroke="var(--surface)" stroke-width="2" class="g-dot" data-id="${d.s.id}" data-tip="${esc(sName(d.s))} — ${corners.map((c,i)=>c+" "+Math.round(d.v[i]/t*100)+"%").join(" · ")}" style="cursor:pointer"/>`;
   });
   g += `</svg>`;
   const plot = el(`<div class="g-plot">${g}</div>`); host.appendChild(plot);
@@ -1502,7 +1679,7 @@ function gScatter(host, p, strains, head){
   xt.forEach(v => g += `<line y1="${m.t}" y2="${H-m.b}" x1="${X(v)}" x2="${X(v)}" class="g-grid"/><text x="${X(v)}" y="${H-m.b+18}" class="g-ax" text-anchor="middle">${v}</text>`);
   g += `<text x="${(W+m.l)/2}" y="${H-6}" class="g-axl" text-anchor="middle">${fx[1]}</text><text x="12" y="${(H-m.b+m.t)/2}" class="g-axl" text-anchor="middle" transform="rotate(-90 12 ${(H-m.b+m.t)/2})">${fy[1]}</text>`;
   pts.forEach(d => { const h = hashHue(sName(d.s)); const jx = Math.cos(h)*3, jy = Math.sin(h)*3; const col = speciesColor(d.s);
-    g += `<circle cx="${X(d.x)+jx}" cy="${Y(d.y)+jy}" r="6" fill="${col}" stroke="#0a1014" stroke-width="2" class="g-dot" data-id="${d.s.id}" data-tip="${esc(sName(d.s))} — ${fx[1]}: ${d.x} · ${fy[1]}: ${d.y}" style="cursor:pointer;filter:drop-shadow(0 0 4px ${col})"/>`; });
+    g += `<circle cx="${X(d.x)+jx}" cy="${Y(d.y)+jy}" r="6" fill="${col}" stroke="var(--surface)" stroke-width="2" class="g-dot" data-id="${d.s.id}" data-tip="${esc(sName(d.s))} — ${fx[1]}: ${d.x} · ${fy[1]}: ${d.y}" style="cursor:pointer;filter:drop-shadow(0 0 4px ${col})"/>`; });
   g += `</svg>`;
   const plot = el(`<div class="g-plot">${g}</div>`); host.appendChild(plot); dotTips(plot, id => openStrain(strainById(id)));
   host.appendChild(el(`<div class="tiny muted" style="margin-top:6px">${pts.length} of ${strains.length} strains have both values.</div>`));
@@ -1525,7 +1702,7 @@ function gMap(host, p, strains, head){
       g += `<path d="M${x1} ${y1} Q${mx} ${my} ${x2} ${y2}" fill="none" stroke="rgba(var(--accent-rgb),.35)" stroke-width="1.2" class="map-arc"/>`; })); }
   const groups = new Map(); pts.forEach(s => { const k = Math.round(get(s,"origin.map_point.lat")*2)/2+","+Math.round(get(s,"origin.map_point.lon")*2)/2; if(!groups.has(k)) groups.set(k,[]); groups.get(k).push(s); });
   groups.forEach(list => { const s0 = list[0], x = X(get(s0,"origin.map_point.lon")), y = Y(get(s0,"origin.map_point.lat")), r = 4 + Math.sqrt(list.length)*2.6;
-    g += `<circle cx="${x}" cy="${y}" r="${r+6}" fill="var(--accent)" opacity=".15" class="map-pulse"/><circle cx="${x}" cy="${y}" r="${r}" fill="var(--accent)" stroke="#0a1014" stroke-width="2" class="g-dot" data-id="${s0.id}" style="cursor:pointer;filter:drop-shadow(0 0 6px var(--accent))" data-tip="${esc(get(s0,"origin.geographic_region")||"")}: ${esc(list.map(sName).join(", "))}"/>`; });
+    g += `<circle cx="${x}" cy="${y}" r="${r+6}" fill="var(--accent)" opacity=".15" class="map-pulse"/><circle cx="${x}" cy="${y}" r="${r}" fill="var(--accent)" stroke="var(--surface)" stroke-width="2" class="g-dot" data-id="${s0.id}" style="cursor:pointer;filter:drop-shadow(0 0 6px var(--accent))" data-tip="${esc(get(s0,"origin.geographic_region")||"")}: ${esc(list.map(sName).join(", "))}"/>`; });
   g += `</svg>`;
   const plot = el(`<div class="g-plot">${g}</div>`); host.appendChild(plot); dotTips(plot, id => openStrain(strainById(id)));
   if(!pts.length) noData(host, "No strains have an origin location yet.");
@@ -1586,19 +1763,29 @@ function gTerrain(host, p, strains, head){
     // strain markers
     hover = null;
     pts.forEach(d => { const u = nx(d.x), v = ny(d.y); let z = 0; pts.forEach(e => { const du = u-nx(e.x), dv = v-ny(e.y); z += Math.exp(-(du*du+dv*dv)/BW); });
-      const [x,y] = proj(u,v,z), [, yb] = proj(u,v,0); ctx.strokeStyle = "rgba(255,255,255,.25)"; ctx.beginPath(); ctx.moveTo(x,y); ctx.lineTo(x,yb); ctx.stroke();
+      const [x,y] = proj(u,v,z), [, yb] = proj(u,v,0); ctx.strokeStyle = INK(); ctx.globalAlpha = .3; ctx.beginPath(); ctx.moveTo(x,y); ctx.lineTo(x,yb); ctx.stroke(); ctx.globalAlpha = 1;
       ctx.fillStyle = speciesColor(d.s); ctx.shadowColor = ctx.fillStyle; ctx.shadowBlur = 10*dpr; ctx.beginPath(); ctx.arc(x,y,4.5*dpr,0,7); ctx.fill(); ctx.shadowBlur = 0; d._sx = x/dpr; d._sy = y/dpr; });
     // axis labels
-    ctx.fillStyle = "rgba(220,235,240,.75)"; ctx.font = `${11*dpr}px ui-monospace,Menlo,monospace`; ctx.textAlign = "center";
-    let [ax,ay] = proj(.5,-0.08,0); ctx.fillText(fx[1]+" →", ax, ay); [ax,ay] = proj(-0.08,.5,0); ctx.fillText(fy[1]+" →", ax, ay);
+    ctx.fillStyle = INK(); ctx.font = `${11*dpr}px ui-monospace,Menlo,monospace`; ctx.textAlign = "center";
+    const cx = x => clamp(x, 70*dpr, cv.width-70*dpr); let [ax,ay] = proj(.5,-0.08,0); ctx.fillText(fx[1]+" →", cx(ax), ay); [ax,ay] = proj(-0.08,.5,0); ctx.fillText(fy[1]+" →", cx(ax), ay);
     GRAPH_RAF = requestAnimationFrame(frame); };
-  cv.addEventListener("pointerdown", e => { dragging = {x:e.clientX, rot, tilt, y:e.clientY}; cv.setPointerCapture(e.pointerId); });
-  cv.addEventListener("pointermove", e => { if(dragging){ rot = dragging.rot + (e.clientX-dragging.x)*0.01; tilt = clamp(dragging.tilt + (e.clientY-dragging.y)*0.006, 0.35, 1.4); return; }
-    const r = cv.getBoundingClientRect(), mx = e.clientX-r.left, my = e.clientY-r.top; const h = pts.find(d => Math.hypot(d._sx-mx, d._sy-my) < 9);
-    if(h) showTip(wrapC, `${esc(sName(h.s))}<br><span class="tiny muted">${fx[1]}: ${h.x} · ${fy[1]}: ${h.y}</span>`, mx, my); else hideTip(wrapC); });
-  cv.addEventListener("pointerup", () => dragging = null);
+  const nearest = (mx, my, rad) => { let best = null, bd = rad; pts.forEach(d => { const dd = Math.hypot(d._sx-mx, d._sy-my); if(dd < bd){ bd = dd; best = d; } }); return best; };
+  const tipFor = (h, mx, my, touch) => { showTip(wrapC, `<b>${esc(sName(h.s))}</b><br><span class="tiny muted">${fx[1]}: ${h.x} · ${fy[1]}: ${h.y}</span>${touch?`<br><span class="tiny accent">Tap again to open</span>`:""}`, mx, my); };
+  let tipped = null;
+  cv.addEventListener("pointerdown", e => { dragging = {x:e.clientX, rot, tilt, y:e.clientY, moved:0}; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener("pointermove", e => { if(dragging){ const dx = e.clientX-dragging.x, dy = e.clientY-dragging.y; dragging.moved = Math.max(dragging.moved, Math.hypot(dx,dy)); if(dragging.moved > 6){ rot = dragging.rot + dx*0.01; tilt = clamp(dragging.tilt + dy*0.006, 0.35, 1.4); hideTip(wrapC); tipped = null; } return; }
+    if(e.pointerType !== "mouse") return;
+    const r = cv.getBoundingClientRect(), mx = e.clientX-r.left, my = e.clientY-r.top; const h = nearest(mx, my, 12);
+    if(h) tipFor(h, mx, my, false); else hideTip(wrapC); });
+  cv.addEventListener("pointerup", e => { const d = dragging; dragging = null; if(!d || d.moved > 6) return;
+    const r = cv.getBoundingClientRect(), mx = e.clientX-r.left, my = e.clientY-r.top, touch = e.pointerType !== "mouse";
+    const h = nearest(mx, my, touch ? 28 : 12);
+    if(!h){ hideTip(wrapC); tipped = null; return; }
+    if(tipped === h || !touch){ openStrain(h.s); tipped = null; return; }
+    tipped = h; tipFor(h, mx, my, true); sfx.tap(); });
+  cv.addEventListener("pointercancel", () => dragging = null);
   frame();
-  host.appendChild(el(`<div class="tiny muted" style="margin-top:6px">${pts.length} strains plotted. Hover a bright point to see the strain.</div>`));
+  host.appendChild(el(`<div class="tiny muted" style="margin-top:6px">${pts.length} strains plotted. Tap (or hover) a bright point to see the strain; tap again to open it. Drag to rotate.</div>`));
 }
 
 /* ---------- grow data helpers ---------- */
@@ -1652,9 +1839,9 @@ function gTimeline(host, p, _s, head){
     g += `<rect x="${x0}" y="20" width="${Math.max(3,x1-x0-2)}" height="26" rx="4" fill="${col}" fill-opacity=".75" class="g-dot" data-tip="${s} — from ${fmtDate(d)}"/><text x="${x0+6}" y="37" class="g-ax" style="fill:#fff">${s.toUpperCase()}</text>`; });
   g += `<text x="10" y="37" class="g-axl">STAGES</text>`;
   acts.forEach((a,ri) => { const y = 80 + ri*rowH; g += `<line x1="${m.l}" x2="${W-m.r}" y1="${y}" y2="${y}" class="g-grid"/><text x="10" y="${y}" class="g-ax" dominant-baseline="middle">${esc(a)}</text>`;
-    ents.filter(e=>(e.actions||[]).includes(a)).forEach(e => g += `<circle cx="${X(e.date)}" cy="${y}" r="5.5" fill="var(--accent)" stroke="#0a1014" stroke-width="2" class="g-dot" data-tip="${esc(a)} — ${fmtDate(e.date)}${e.note?": "+esc(e.note.slice(0,60)):""}"/>`); });
+    ents.filter(e=>(e.actions||[]).includes(a)).forEach(e => g += `<circle cx="${X(e.date)}" cy="${y}" r="5.5" fill="${actionColor(p,a)||"var(--accent)"}" stroke="var(--surface)" stroke-width="2" class="g-dot" data-tip="${esc(a)} — ${fmtDate(e.date)}${e.note?": "+esc(e.note.slice(0,60)):""}"/>`); });
   (p.timers||[]).filter(t=>t.kind==="until").forEach(t => { const x = X(t.date); g += `<line x1="${x}" x2="${x}" y1="14" y2="${H-24}" stroke="var(--warn)" stroke-dasharray="4 4"/><text x="${x+4}" y="${H-12}" class="g-ax" style="fill:var(--warn)">${esc(t.label)}</text>`; });
-  const xn = X(now); g += `<line x1="${xn}" x2="${xn}" y1="10" y2="${H-24}" stroke="#fff" stroke-width="1.5"/><text x="${xn}" y="${H-12}" class="g-ax" text-anchor="middle" style="fill:#fff">TODAY</text>`;
+  const xn = X(now); g += `<line x1="${xn}" x2="${xn}" y1="10" y2="${H-24}" stroke="var(--text)" stroke-width="1.5"/><text x="${xn}" y="${H-12}" class="g-ax" text-anchor="middle" style="fill:var(--text)">TODAY</text>`;
   g += `<text x="${m.l}" y="${H-12}" class="g-ax">${fmtDate(start)}</text></svg>`;
   const plot = el(`<div class="g-plot">${g}</div>`); host.appendChild(plot); dotTips(plot);
   if(!ents.length) host.appendChild(el(`<div class="tiny muted">Log actions (Hub center or Diary) and they'll appear as markers here.</div>`));
@@ -1677,8 +1864,247 @@ function gCompare(host, p, _s, head){
   lineChart(plot, {series, xLabel:"Day of grow", yLabel:kk[1], xFmt:v=>"D"+v});
 }
 
+/* ============================ DRY / CURE TRACKER ============================ */
+function renderCure(body, p){
+  p.cure = p.cure || {start:null, jarDate:null, wetWeight:null, readings:[]};
+  const c = p.cure, R = (c.readings||[]).slice().sort((a,b)=>new Date(a.date)-new Date(b.date));
+  const T = (window.BBG_TARGETS||{stage:{}}).stage;
+  const dryDays = c.start ? Math.max(0, daysBetween(c.start, c.jarDate || new Date())) : null;
+  const cureDays = c.jarDate ? Math.max(0, daysBetween(c.jarDate, new Date())) : null;
+  const lastW = [...R].reverse().find(r=>r.weight!=null), loss = (c.wetWeight && lastW) ? Math.round((1 - lastW.weight/c.wetWeight)*100) : null;
+  const last = R[R.length-1];
+  const phase = c.jarDate ? "cure" : c.start ? "dry" : "none";
+  const tgt = phase==="cure" ? T.cure : T.dry;
+  const chk = (v, r, conv) => v==null||!r ? "" : (v<r[0]||v>r[1]) ? `<span class="tiny" style="color:var(--bad)">⚠ target ${conv?cTo(r[0]):r[0]}–${conv?cTo(r[1]):r[1]}</span>` : `<span class="tiny" style="color:var(--good)">✓ in range</span>`;
+  const w = el(`<div>
+    <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(180px,1fr));margin-bottom:12px">
+      <div class="glass bracket card"><div class="h-label">Phase</div><div class="stat" style="font-size:22px;margin-top:6px">${phase==="none"?"NOT STARTED":phase.toUpperCase()}</div><div class="tiny muted">${phase==="dry"?"hanging / drying":phase==="cure"?"in jars":"start when you harvest"}</div></div>
+      <div class="glass card"><div class="h-label">Days drying</div><div class="stat" style="margin-top:6px">${dryDays??"—"}</div><div class="tiny muted">typical 7–14 days</div></div>
+      <div class="glass card"><div class="h-label">Days curing</div><div class="stat" style="margin-top:6px">${cureDays??"—"}</div><div class="tiny muted">2+ weeks; many go 4–8</div></div>
+      <div class="glass card"><div class="h-label">Weight loss</div><div class="stat" style="margin-top:6px">${loss!=null?loss+"%":"—"}</div><div class="tiny muted">${c.wetWeight?`wet ${c.wetWeight} g${lastW?` → ${lastW.weight} g`:""}`:"enter wet weight"} · dry is often ~20–25% of wet</div></div>
+      <div class="glass card"><div class="h-label">Latest climate</div><div style="margin-top:6px" class="mono">${last&&last.temp!=null?cTo(last.temp)+uTemp():"—"} · ${last&&last.rh!=null?last.rh+"%":"—"} ${last&&last.jarRh!=null?`· jar ${last.jarRh}%`:""}</div>
+        <div>${last?chk(last.temp,tgt&&tgt.temp,true):""} ${last?chk(phase==="cure"&&last.jarRh!=null?last.jarRh:last.rh,tgt&&tgt.rh):""}</div></div>
+    </div>
+    <div class="glass card" style="margin-bottom:12px"><div class="row">
+      ${phase==="none"?`<button class="btn primary" id="cu-start">✂ Start drying (harvest today)</button>`:""}
+      ${phase==="dry"?`<button class="btn primary" id="cu-jar">🫙 Move to jars (start cure)</button>`:""}
+      <button class="btn" id="cu-read">＋ Reading</button>
+      ${phase==="cure"?`<button class="btn" id="cu-burp">💨 Burped jars</button>`:""}
+      <button class="btn ghost" id="cu-set">⚙ Dates &amp; wet weight</button>
+      ${phase!=="none" && !(p.timers||[]).some(t=>t.action==="burped jars")?`<button class="btn ghost" id="cu-timer">⏱ Add burp timer</button>`:""}
+    </div>
+    <div class="tiny muted" style="margin-top:8px">General targets — drying: ${rangeTxtT(T.dry)}; curing jars: ${rangeTxtT(T.cure)}. Dry until small stems snap rather than bend; burp jars daily for the first 1–2 weeks, then less often. Watch for ammonia smell or mold (see Grow reference → Bud rot).</div></div>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))"><div class="glass card" id="cu-w"></div><div class="glass card" id="cu-rh"></div></div>
+    <div class="glass card" style="margin-top:12px"><div class="h-label">Readings</div><div class="list" id="cu-list" style="margin-top:8px"></div></div></div>`);
+  body.appendChild(w);
+  const start = c.start || (R[0]&&R[0].date);
+  const day = d => Math.max(0, daysBetween(start, d));
+  const wS = R.filter(r=>r.weight!=null).map(r=>({x:day(r.date), y:r.weight}));
+  if(c.wetWeight && start) wS.unshift({x:0, y:c.wetWeight});
+  const hW = $("#cu-w",w); hW.innerHTML = `<div class="h-label" style="margin-bottom:6px">Weight (g)</div><div></div>`;
+  if(wS.length>=2) lineChart($("div:last-child",hW), {series:[{name:"Weight",color:SERIES[2],pts:wS}], xLabel:"Day", yLabel:"g", xFmt:v=>"D"+v, height:220, area:true}); else $("div:last-child",hW).innerHTML = `<div class="tiny muted">Log the wet weight and a couple of weigh-ins to see the curve.</div>`;
+  const rS = R.filter(r=>r.rh!=null||r.jarRh!=null).map(r=>({x:day(r.date), y:r.jarRh!=null?r.jarRh:r.rh}));
+  const hR = $("#cu-rh",w); hR.innerHTML = `<div class="h-label" style="margin-bottom:6px">Humidity (%) — room while drying, jar while curing</div><div></div>`;
+  if(rS.length>=2) lineChart($("div:last-child",hR), {series:[{name:"Humidity",color:SERIES[0],pts:rS}], xLabel:"Day", yLabel:"%", xFmt:v=>"D"+v, height:220}); else $("div:last-child",hR).innerHTML = `<div class="tiny muted">Log humidity readings to see the trend.</div>`;
+  const l = $("#cu-list",w);
+  if(!R.length) l.innerHTML = `<div class="tiny muted">No readings yet.</div>`;
+  [...R].reverse().forEach(r => { const row = el(`<div class="li"><div class="grow"><div class="t">${fmtDate(r.date)} ${r.burped?'<span class="tag a">burped</span>':""}</div>
+    <div class="tiny muted mono">${[r.temp!=null?"temp "+cTo(r.temp)+uTemp():"", r.rh!=null?"room "+r.rh+"%":"", r.jarRh!=null?"jar "+r.jarRh+"%":"", r.weight!=null?r.weight+" g":""].filter(Boolean).join(" · ")}${r.note?" — "+esc(r.note):""}</div></div><button class="btn sm ghost">✕</button></div>`);
+    $("button",row).onclick = () => { c.readings = c.readings.filter(x=>x!==r); save(); render(); }; l.appendChild(row); });
+  const setStage = s => { p.stage = s; p.stageDates = p.stageDates||{}; p.stageDates[s] = p.stageDates[s] || new Date().toISOString(); };
+  const b1 = $("#cu-start",w); if(b1) b1.onclick = () => { const wet = num(prompt("Wet weight in grams (optional):","")); c.start = new Date().toISOString(); if(wet!=null) c.wetWeight = wet; setStage("dry"); save(); sfx.ok(); render(); };
+  const b2 = $("#cu-jar",w); if(b2) b2.onclick = () => { c.jarDate = new Date().toISOString(); setStage("cure"); save(); sfx.ok(); toast("Curing started — burp jars daily at first"); render(); };
+  const b3 = $("#cu-burp",w); if(b3) b3.onclick = () => { c.readings.push({id:uid("cr"), date:new Date().toISOString(), burped:true}); (p.timers||[]).forEach(t=>{ if(t.action==="burped jars") t.date = new Date().toISOString(); }); save(); sfx.ok(); render(); };
+  const b4 = $("#cu-timer",w); if(b4) b4.onclick = () => { p.timers.push({id:uid("tm"), label:"Burp jars", kind:"since", action:"burped jars", date:new Date().toISOString(), every:1}); save(); sfx.ok(); toast("Burp timer added to the Hub"); render(); };
+  $("#cu-read",w).onclick = () => { const m = modal(`<h2>Dry/cure reading</h2><div class="form-grid" style="margin-top:12px">
+      <label class="f">Temp (${uTemp()})<input type="number" step="any" id="cr-t"></label><label class="f">Room RH (%)<input type="number" step="any" id="cr-rh"></label>
+      <label class="f">Jar RH (%)<input type="number" step="any" id="cr-j"></label><label class="f">Weight (g)<input type="number" step="any" id="cr-w"></label></div>
+      <label class="row small" style="margin-top:10px"><input type="checkbox" id="cr-b"> Burped jars</label>
+      <label class="f" style="margin-top:10px">Note<input type="text" id="cr-n" placeholder="smell, stem snap, mold check…"></label>
+      <div class="modal-actions"><button class="btn ghost" data-close>Cancel</button><button class="btn primary" id="cr-s">Save</button></div>`);
+    $("#cr-s",m).onclick = () => { const t = num($("#cr-t",m).value); c.readings.push({id:uid("cr"), date:new Date().toISOString(), temp:t==null?null:toC(t), rh:num($("#cr-rh",m).value), jarRh:num($("#cr-j",m).value), weight:num($("#cr-w",m).value), burped:$("#cr-b",m).checked, note:$("#cr-n",m).value});
+      if($("#cr-b",m).checked) (p.timers||[]).forEach(t2=>{ if(t2.action==="burped jars") t2.date = new Date().toISOString(); });
+      if(!c.start) c.start = new Date().toISOString(); save(); closeModal(); sfx.ok(); render(); }; };
+  $("#cu-set",w).onclick = () => { const m = modal(`<h2>Dry/cure settings</h2><div class="form-grid" style="margin-top:12px">
+      <label class="f">Drying started<input type="date" id="cs-s" value="${c.start?c.start.slice(0,10):""}"></label><label class="f">Moved to jars<input type="date" id="cs-j" value="${c.jarDate?c.jarDate.slice(0,10):""}"></label>
+      <label class="f">Wet weight (g)<input type="number" step="any" id="cs-w" value="${c.wetWeight??""}"></label></div>
+      <div class="modal-actions"><button class="btn danger" id="cs-r">Reset tracker</button><button class="btn ghost" data-close>Cancel</button><button class="btn primary" id="cs-ok">Save</button></div>`);
+    $("#cs-ok",m).onclick = () => { const s = $("#cs-s",m).value, j = $("#cs-j",m).value; c.start = s?new Date(s+"T12:00:00").toISOString():null; c.jarDate = j?new Date(j+"T12:00:00").toISOString():null; c.wetWeight = num($("#cs-w",m).value); save(); closeModal(); render(); };
+    $("#cs-r",m).onclick = () => { if(confirm("Clear all dry/cure data for this project?")){ p.cure = null; save(); closeModal(); render(); } }; };
+}
+function rangeTxtT(t){ if(!t) return "—"; return [t.temp?`${cTo(t.temp[0])}–${cTo(t.temp[1])}${uTemp()}`:"", t.rh?`${t.rh[0]}–${t.rh[1]}% RH`:""].filter(Boolean).join(", "); }
+
+/* ============================ VAULT (pollen, seeds, mothers, clones) ============================ */
+const VAULT_TYPES = [["pollen","Pollen","🌼"],["seeds","Seeds","🌰"],["mother","Mothers / keepers","🌿"],["clone","Clones","✂"]];
+function renderVault(body, p){ vaultUI(body, p); }
+function openVaultModal(){ const m = modal(`<h2>Genetics vault</h2><div id="vh" style="margin-top:10px"></div><div class="modal-actions"><button class="btn primary" data-close>Close</button></div>`, render); vaultUI($("#vh",m), null); }
+function vaultUI(host, p){
+  S.vault = S.vault || [];
+  let filt = "all";
+  const w = el(`<div><div class="spread" style="margin-bottom:10px"><div class="chips" id="vf"><span class="chip on" data-v="all">ALL</span>${VAULT_TYPES.map(([k,l,i])=>`<span class="chip" data-v="${k}">${i} ${l}</span>`).join("")}</div>
+    <button class="btn primary" id="v-add">＋ Add</button></div><div class="small muted" style="margin-bottom:10px">Shared across all projects. Track pollen and seed stock (with germination tests), the mother plants you keep, and where every clone came from.</div><div class="list" id="vl"></div></div>`);
+  host.appendChild(w);
+  const draw = () => { const l = $("#vl",w); l.innerHTML = "";
+    const items = S.vault.filter(v => filt==="all" || v.type===filt).sort((a,b)=>new Date(b.date)-new Date(a.date));
+    if(!items.length) l.appendChild(el(`<div class="glass card empty">Nothing here yet.</div>`));
+    items.forEach(v => { const T = VAULT_TYPES.find(t=>t[0]===v.type);
+      const tests = v.tests||[], tried = tests.reduce((a,t)=>a+(t.tried||0),0), sprouted = tests.reduce((a,t)=>a+(t.sprouted||0),0);
+      const mom = v.motherId && S.vault.find(x=>x.id===v.motherId);
+      const kids = S.vault.filter(x=>x.motherId===v.id);
+      const row = el(`<div class="li glass" style="cursor:pointer"><span style="font-size:20px">${T?T[2]:"•"}</span><div class="grow">
+        <div class="t">${esc(v.name||"Unnamed")} ${v.status&&v.status!=="active"?`<span class="tag">${esc(v.status)}</span>`:""} ${v.hlvd?`<span class="tag ${v.hlvd==="negative"?"a":""}">HLVd ${esc(v.hlvd)}</span>`:""}</div>
+        <div class="tiny muted mono">${T?T[1].toUpperCase():""} · ${fmtDate(v.date)}${v.qty!=null?` · ${v.qty} ${esc(v.unit||"")}`:""}${v.storage?` · ${esc(v.storage)}`:""}${tried?` · germ ${Math.round(sprouted/tried*100)}% (${sprouted}/${tried})`:""}${mom?` · from ${esc(mom.name)}`:""}${kids.length?` · ${kids.length} clone batch(es)`:""}${v.type==="clone"&&v.rooted!=null&&v.qty?` · rooted ${v.rooted}/${v.qty}`:""}</div></div><span class="muted">›</span></div>`);
+      row.onclick = () => openVaultItem(v, p, draw); l.appendChild(row); });
+  };
+  $$("#vf .chip",w).forEach(c => c.onclick = () => { $$("#vf .chip",w).forEach(x=>x.classList.remove("on")); c.classList.add("on"); filt = c.dataset.v; draw(); });
+  $("#v-add",w).onclick = () => openVaultItem(null, p, draw, filt==="all"?"seeds":filt);
+  draw();
+}
+function openVaultItem(v, p, after, type){
+  const isNew = !v; v = v || {id:uid("vt"), type:type||"seeds", name:"", date:new Date().toISOString(), qty:null, unit:"", storage:"", notes:"", tests:[], status:"active", projectId:p?p.id:null};
+  const opts = S.strains.slice().sort((a,b)=>sName(a).localeCompare(sName(b))).map(s=>`<option value="${esc(sName(s))}">`).join("");
+  const moms = S.vault.filter(x=>x.type==="mother" && x.id!==v.id);
+  const m = modal(`<h2>${isNew?"Add to vault":esc(v.name)}</h2><datalist id="vnames">${opts}</datalist>
+    <div class="form-grid" style="margin-top:12px">
+      <label class="f">Type<select id="vi-t">${VAULT_TYPES.map(([k,l])=>`<option value="${k}" ${v.type===k?"selected":""}>${l}</option>`).join("")}</select></label>
+      <label class="f">Strain / cross / name<input type="text" list="vnames" id="vi-n" value="${esc(v.name)}" placeholder="e.g. Gas Mints F2, Pheno #3"></label>
+      <label class="f">Date<input type="date" id="vi-d" value="${(v.date||"").slice(0,10)}"></label>
+      <label class="f">Quantity<input type="number" step="any" id="vi-q" value="${v.qty??""}"></label>
+      <label class="f">Unit<input type="text" id="vi-u" value="${esc(v.unit||"")}" placeholder="seeds, g, vials, plants"></label>
+      <label class="f">Storage / location<input type="text" id="vi-s" value="${esc(v.storage||"")}" placeholder="freezer, fridge, tent 2…"></label>
+      <label class="f">Status<select id="vi-st">${["active","used up","dead","gifted"].map(s=>`<option ${v.status===s?"selected":""}>${s}</option>`).join("")}</select></label>
+      <label class="f">HLVd test<select id="vi-h"><option value="">not tested</option>${["negative","positive"].map(s=>`<option ${v.hlvd===s?"selected":""}>${s}</option>`).join("")}</select></label>
+      <label class="f vi-clone">Taken from mother<select id="vi-m"><option value="">—</option>${moms.map(x=>`<option value="${x.id}" ${v.motherId===x.id?"selected":""}>${esc(x.name)}</option>`).join("")}</select></label>
+      <label class="f vi-clone">Rooted (of quantity)<input type="number" id="vi-r" value="${v.rooted??""}"></label>
+    </div>
+    <div id="vi-germ" style="margin-top:12px"><div class="h-label">Germination tests</div><div class="list" id="vi-tests" style="margin:6px 0"></div>
+      <div class="row"><input type="number" id="vi-tt" placeholder="tried" style="width:90px"><input type="number" id="vi-ts" placeholder="sprouted" style="width:100px"><button class="btn sm" id="vi-ta">Add test</button></div></div>
+    <label class="f" style="margin-top:10px">Notes<textarea id="vi-no">${esc(v.notes||"")}</textarea></label>
+    <div class="modal-actions">${isNew?"":`<button class="btn danger" id="vi-del">Delete</button>`}<button class="btn ghost" data-close>Cancel</button><button class="btn primary" id="vi-ok">Save</button></div>`, after);
+  const sync = () => { const t = $("#vi-t",m).value; $$(".vi-clone",m).forEach(x=>x.style.display = t==="clone"?"":"none"); $("#vi-germ",m).style.display = (t==="seeds"||t==="pollen")?"":"none"; };
+  $("#vi-t",m).onchange = sync; sync();
+  const tests = (v.tests||[]).slice();
+  const drawT = () => { $("#vi-tests",m).innerHTML = tests.length ? tests.map((t,i)=>`<div class="li"><div class="grow tiny mono">${fmtDate(t.date)} · ${t.sprouted}/${t.tried} sprouted (${t.tried?Math.round(t.sprouted/t.tried*100):0}%)</div><button class="btn sm ghost" data-ti="${i}">✕</button></div>`).join("") : `<div class="tiny muted">No tests yet. Pollen: note seed set from a test pollination.</div>`;
+    $$("[data-ti]",m).forEach(b => b.onclick = () => { tests.splice(+b.dataset.ti,1); drawT(); }); };
+  drawT();
+  $("#vi-ta",m).onclick = () => { const tr = num($("#vi-tt",m).value), sp = num($("#vi-ts",m).value); if(!tr) return toast("Enter how many you tried"); tests.push({date:new Date().toISOString(), tried:tr, sprouted:sp||0}); $("#vi-tt",m).value = $("#vi-ts",m).value = ""; drawT(); };
+  $("#vi-ok",m).onclick = () => { Object.assign(v, {type:$("#vi-t",m).value, name:$("#vi-n",m).value.trim(), date:new Date(($("#vi-d",m).value||todayISO())+"T12:00:00").toISOString(), qty:num($("#vi-q",m).value), unit:$("#vi-u",m).value,
+      storage:$("#vi-s",m).value, status:$("#vi-st",m).value, hlvd:$("#vi-h",m).value||null, motherId:$("#vi-m",m).value||null, rooted:num($("#vi-r",m).value), notes:$("#vi-no",m).value, tests});
+    if(!v.name) return toast("Give it a name"); if(isNew) S.vault.push(v); save(); closeModal(); sfx.ok(); };
+  const d = $("#vi-del",m); if(d) d.onclick = () => { if(!confirm("Delete this vault item?")) return; S.vault = S.vault.filter(x=>x!==v); save(); closeModal(); };
+}
+
+/* ============================ PHENO HUNT SCORECARDS ============================ */
+const DEFAULT_TRAITS = [["vigor","Vigor",1],["structure","Structure",1],["aroma","Aroma intensity",1],["terps","Terpene profile",1.5],["resin","Resin / frost",1],["yield","Yield",1],["resist","Mold & pest resistance",1],["speed","Flowering speed",1],["effect","Potency / effect",1.5]];
+function phenoTotals(p){ const ph = p.pheno; const W = ph.traits.reduce((a,t)=>a+t.w,0) || 1;
+  return (p.plants||[]).map(pl => { const sc = ph.scores[pl.id]||{}; const done = ph.traits.filter(t=>sc[t.k]!=null);
+    const tot = done.length ? done.reduce((a,t)=>a+sc[t.k]*t.w,0)/done.reduce((a,t)=>a+t.w,0)*10 : null; return {pl, tot: tot==null?null:Math.round(tot), done:done.length}; })
+    .sort((a,b)=>(b.tot??-1)-(a.tot??-1)); }
+function renderPheno(body, p){
+  p.pheno = p.pheno || {traits: DEFAULT_TRAITS.map(([k,l,w])=>({k,l,w})), scores:{}, keepers:[]};
+  const ph = p.pheno, plants = p.plants||[];
+  if(!plants.length){ const w = el(`<div class="glass card empty">Pheno scorecards rate individual plants. Split this project into plants first.<br><br><button class="btn primary">🪴 Add plants</button></div>`); body.appendChild(w); $("button",w).onclick = () => openPlants(p); return; }
+  const totals = phenoTotals(p);
+  const w = el(`<div>
+    <div class="spread" style="margin-bottom:10px"><div class="small muted">Score each plant 1–10 per trait. Weights let the traits you care about count more. Total = weighted average × 10 (0–100).</div>
+      <div class="row"><button class="btn sm" id="pt-tr">⚖ Traits &amp; weights</button><button class="btn sm" id="pt-pl">🪴 Plants</button></div></div>
+    <div class="glass card" style="margin-bottom:12px"><div class="h-label">Ranking</div><div class="list" id="pt-rank" style="margin-top:8px"></div></div>
+    <div class="glass card" style="overflow:auto"><table class="score"><thead><tr><th>Plant</th>${ph.traits.map(t=>`<th title="weight ${t.w}">${esc(t.l)}${t.w!==1?` <span class="tiny accent">×${t.w}</span>`:""}</th>`).join("")}<th>Total</th></tr></thead>
+      <tbody>${plants.map(pl => { const sc = ph.scores[pl.id]||{}; const tt = totals.find(x=>x.pl===pl);
+        return `<tr><td><b>${esc(pl.name)}</b>${ph.keepers.includes(pl.id)?' <span class="accent">★</span>':""}</td>${ph.traits.map(t=>`<td><input type="number" min="1" max="10" data-pl="${pl.id}" data-t="${t.k}" value="${sc[t.k]??""}"></td>`).join("")}<td class="mono accent">${tt.tot??"—"}</td></tr>`; }).join("")}</tbody></table></div>
+  </div>`);
+  body.appendChild(w);
+  const rank = $("#pt-rank",w);
+  totals.forEach((x,i) => { const keeper = ph.keepers.includes(x.pl.id); const st = x.pl.strainId && strainById(x.pl.strainId);
+    const row = el(`<div class="li"><div class="mono" style="width:28px;color:${i===0&&x.tot!=null?"var(--accent)":"var(--dim)"}">#${i+1}</div><div class="grow"><div class="t">${esc(x.pl.name)} ${st?`<span class="tiny muted">${esc(sName(st))}</span>`:""}</div>
+      <div class="bar" style="margin-top:5px"><i style="width:${x.tot||0}%"></i></div><div class="tiny muted mono" style="margin-top:3px">${x.tot!=null?x.tot+" / 100":"not scored"} · ${x.done}/${ph.traits.length} traits</div></div>
+      <button class="btn sm ${keeper?"primary":""}">${keeper?"★ Keeper":"☆ Keeper"}</button></div>`);
+    $("button",row).onclick = () => { if(keeper){ ph.keepers = ph.keepers.filter(id=>id!==x.pl.id); save(); render(); return; }
+      ph.keepers.push(x.pl.id);
+      if(confirm(`Mark ${x.pl.name} as a keeper and add it to the Vault as a mother plant?`)){ S.vault = S.vault||[];
+        S.vault.push({id:uid("vt"), type:"mother", name:`${st?sName(st)+" ":""}${x.pl.name}`, date:new Date().toISOString(), qty:1, unit:"plant", storage:"", status:"active", notes:`Keeper from ${p.name} — pheno score ${x.tot??"n/a"}`, tests:[], projectId:p.id, strainId:x.pl.strainId||null}); toast("Added to Vault"); }
+      save(); sfx.ok(); render(); };
+    rank.appendChild(row); });
+  $$("input[data-pl]",w).forEach(i => i.onchange = () => { const v = num(i.value); const s = ph.scores[i.dataset.pl] = ph.scores[i.dataset.pl]||{}; s[i.dataset.t] = v==null?null:clamp(Math.round(v),1,10); save(); render(); });
+  $("#pt-pl",w).onclick = () => openPlants(p);
+  $("#pt-tr",w).onclick = () => { const tr = ph.traits.map(t=>({...t}));
+    const m = modal(`<h2>Traits &amp; weights</h2><div class="small muted">Weight 1 = normal. 2 = counts double. 0 = ignored.</div><div class="list" id="tw" style="margin:12px 0"></div>
+      <div class="row"><input type="text" id="tw-n" placeholder="New trait (e.g. Bag appeal)" style="flex:1"><button class="btn" id="tw-a">Add</button></div>
+      <div class="modal-actions"><button class="btn ghost" data-close>Cancel</button><button class="btn primary" id="tw-ok">Save</button></div>`);
+    const drawW = () => { $("#tw",m).innerHTML = tr.map((t,i)=>`<div class="li"><div class="grow">${esc(t.l)}</div><input type="number" step=".5" min="0" max="5" value="${t.w}" data-wi="${i}" style="width:80px"><button class="btn sm ghost" data-wd="${i}">✕</button></div>`).join("");
+      $$("[data-wi]",m).forEach(x => x.oninput = () => tr[+x.dataset.wi].w = num(x.value)??0); $$("[data-wd]",m).forEach(x => x.onclick = () => { tr.splice(+x.dataset.wd,1); drawW(); }); };
+    drawW();
+    $("#tw-a",m).onclick = () => { const n = $("#tw-n",m).value.trim(); if(!n) return; tr.push({k:"t_"+norm(n)+Date.now().toString(36).slice(-3), l:n, w:1}); $("#tw-n",m).value = ""; drawW(); };
+    $("#tw-ok",m).onclick = () => { ph.traits = tr; save(); closeModal(); render(); }; };
+}
+
+/* ============================ WARPS (grow progress) + PILLARS ============================ */
+function growPlan(p){
+  const pl = p.plan || {};
+  let flowerW = pl.flowerWeeks, src = pl.flowerWeeks ? "your plan" : null;
+  if(!flowerW){ const st = (p.plants||[]).map(x=>x.strainId&&strainById(x.strainId)).find(Boolean);
+    const fw = st && get(st,"growth.flowering_weeks"); if(fw && (fw.max||fw.min)){ flowerW = Math.round(fw.max||fw.min); src = "strain flowering time ("+sName(st)+")"; } }
+  if(!flowerW){ flowerW = 9; src = "default"; }
+  const seedW = pl.seedlingWeeks ?? 2, vegW = pl.vegWeeks ?? 4;
+  const stageDays = p.mode==="breed" ? {planning:30, pollinating:14, seeding:56, harvested:14, stored:30}
+    : {seedling:seedW*7, veg:vegW*7, flower:flowerW*7, dry:10, cure:28, done:7};
+  let totalWeeks = seedW + vegW + flowerW;
+  const harvest = (p.timers||[]).find(t => t.kind==="until" && /harvest|chop/i.test(t.label));
+  if(harvest && p.mode!=="breed"){ totalWeeks = Math.max(1, Math.ceil(daysBetween(p.started, harvest.date)/7)); src = "your Harvest countdown"; }
+  if(p.mode==="breed") totalWeeks = pl.totalWeeks || 20;
+  return {seedW, vegW, flowerW, stageDays, totalWeeks, src};
+}
+function warpInfo(p){
+  const d = Math.max(0, daysBetween(p.started, new Date())), plan = growPlan(p);
+  const stageDay = p.stageDates && p.stageDates[p.stage] ? Math.max(0, daysBetween(p.stageDates[p.stage], new Date())) : d;
+  const sd = plan.stageDays[p.stage] || 30;
+  const week = Math.floor(d/7) + 1, dow = (d % 7) + 1;
+  const per = Math.max(1, Math.ceil(sd/36)); // stage warp: one dot per N days when stages are long
+  return {
+    days:{n:7, cur:dow, label:`Day ${dow} of 7 this week · grow day ${d+1}`},
+    weeks:{n:Math.min(40, plan.totalWeeks), cur:week, over: week > plan.totalWeeks, label:`Week ${week} of ${plan.totalWeeks} · ${Math.min(100,Math.round(week/plan.totalWeeks*100))}%${week>plan.totalWeeks?" — past the planned harvest":""}`, harvest:true},
+    stage:{n:Math.ceil(sd/per), cur:Math.floor(stageDay/per)+1, over: stageDay+1 > sd, label:`${(p.stage||"").toUpperCase()} day ${stageDay+1} of ~${sd}${per>1?` (1 dot = ${per} days)`:""}`},
+    plan
+  };
+}
+function warpSVG(C, cy, rx, ry, w, key){
+  // dot 0 = invisible start; dots 1..n = units. Start at the front (bottom) of the ellipse and run clockwise.
+  const N = w.n + 1; let s = `<g class="warp" data-warp="${key}">`;
+  s += `<ellipse cx="${C}" cy="${cy}" rx="${rx}" ry="${ry}" fill="none" stroke="transparent" stroke-width="22" class="warp-hit"/>`;
+  for(let i=1;i<N;i++){ const a = Math.PI/2 + i/N*Math.PI*2, x = C + Math.cos(a)*rx, y = cy + Math.sin(a)*ry, depth = (Math.sin(a)+1)/2; // 0 back .. 1 front
+    const past = i < w.cur, cur = i === Math.min(w.cur, w.n), over = w.over && cur;
+    const r = (cur?5.2:3)*(0.65+depth*0.55);
+    const cls = cur ? (over?"wd cur over":"wd cur") : past ? "wd past" : "wd fut";
+    s += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r.toFixed(2)}" class="${cls}" style="opacity:${(past||cur?0.55+depth*0.45:0.18+depth*0.25).toFixed(2)}"/>`;
+    if(w.harvest && i===w.n) s += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(r+4).toFixed(1)}" class="wd-harvest"/>`;
+  }
+  return s + `</g>`;
+}
+function pillarScores(p){
+  const since = Date.now() - 14*DAY, ents = (p.entries||[]).filter(e => new Date(e.date).getTime() >= since);
+  const score = keys => { let n=0, ok=0; const bad = []; ents.forEach(e => keys.forEach(k => { const r = targetFor(p,k,e.stage); if(r && e[k]!=null){ n++; if(e[k]>=r[0] && e[k]<=r[1]) ok++; else bad.push(`${fmtDate(e.date)}: ${k==="temp"?"temp "+cTo(e[k])+uTemp():k==="rh"?"RH "+e[k]+"%":k.toUpperCase()+" "+e[k]} (target ${rangeText(k,r)})`); } })); return {pct: n?Math.round(ok/n*100):null, n, bad}; };
+  const ts = (p.timers||[]).filter(t => t.kind==="since" && t.every);
+  const late = ts.filter(t => timerState(t).over);
+  return {
+    climate: Object.assign(score(["temp","rh"]), {label:"Climate", hint:"Temperature & humidity readings inside the stage targets (last 14 days)"}),
+    feeding: Object.assign(score(["ph","ec"]), {label:"Feeding", hint:"pH & EC readings inside the targets for your medium and stage (last 14 days)"}),
+    care: {label:"Care", hint:"\"Days since\" timers that are on schedule right now", pct: ts.length?Math.round((ts.length-late.length)/ts.length*100):null, n:ts.length, bad: late.map(t=>`${t.label}: ${timerState(t).value} days (target every ${t.every})`)}
+  };
+}
+function pillarCard(p, onOpen){
+  const P = pillarScores(p);
+  const g = (x) => { const v = x.pct, col = v==null?"var(--faint)":v>=80?"var(--good)":v>=50?"var(--warn)":"var(--bad)", R = 26, L = 2*Math.PI*R, f = v==null?0:v/100;
+    return `<button class="pillar" data-pil="${x.label}"><svg viewBox="0 0 70 70" width="70" height="70"><circle cx="35" cy="35" r="${R}" fill="none" stroke="var(--gridline)" stroke-width="7"/>
+      <circle cx="35" cy="35" r="${R}" fill="none" stroke="${col}" stroke-width="7" stroke-linecap="round" stroke-dasharray="${(L*f).toFixed(1)} ${L.toFixed(1)}" transform="rotate(-90 35 35)" style="filter:drop-shadow(0 0 4px ${col})"/>
+      <text x="35" y="39" text-anchor="middle" font-family="var(--mono)" font-size="14" fill="var(--text)">${v==null?"—":v+"%"}</text></svg><span class="tiny mono">${x.label.toUpperCase()}</span></button>`; };
+  const c = el(`<div class="glass card"><div class="spread"><div class="h-label">Pillars</div><span class="tiny muted mono">tap for details</span></div><div class="pillars">${g(P.climate)}${g(P.feeding)}${g(P.care)}</div></div>`);
+  $$("[data-pil]",c).forEach(b => b.onclick = () => { const x = [P.climate,P.feeding,P.care].find(q=>q.label===b.dataset.pil); onOpen(x); });
+  return c;
+}
+
 /* ============================ BOOT ============================ */
 applySettings(); bgLoop(); handleURL(); render();
+if(window.matchMedia) matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => { if(S.settings.mode==="auto") applySettings(); });
 setInterval(checkDue, 60000); setTimeout(checkDue, 3000);
 if("serviceWorker" in navigator && /^https?:/.test(location.protocol)) navigator.serviceWorker.register("sw.js").catch(()=>{});
 window.BBG = {S, save:flush, render, importData};

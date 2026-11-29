@@ -1,6 +1,6 @@
 ==============================================================
   BLACKBOXGREENS  —  Breeding & Grow Diary
-  version 0.2.0
+  version 0.3.1
 ==============================================================
 
 BlackBoxGreens keeps track of cannabis / plant grows and breeding
@@ -108,9 +108,29 @@ between devices, use Export / Import (section 8).
      cure…). 📅 downloads a calendar file — open it to add the date
      (with a reminder) to your phone or computer calendar.
 
+  WARPS (the dotted rings) — grow progress at a glance
+   • Top warp ............ DAYS: one dot per day of the current grow
+                            week (7 dots).
+   • Big bottom warp ..... WEEKS: one dot per week of the whole planned
+                            grow; the dashed-ringed dot is the planned
+                            harvest week.
+   • Inner bottom warp ... STAGE: dots for the planned days of the
+                            current stage; resets at each new stage.
+   Lit dots = done, the pulsing dot = now (red = past the plan),
+   dim dots = still to come. Tap a warp for "Week 6 of 13 · 46%".
+   The plan comes from a countdown named "Harvest", the strain's
+   flowering time, or defaults — change it with "Edit plan" or
+   PROJECT tab > Grow plan.
+
+  PILLARS — three scores in the left panel (tap for what's off):
+   • Climate: temperature & humidity readings in range (last 14 days)
+   • Feeding: pH & EC readings in range (last 14 days)
+   • Care:    "days since" timers that are on schedule right now
+   Green ≥ 80% · orange 50–79% · red < 50%.
+
   SIDE PANELS
-   • Left: all timers (tap one for details), and NEXT UP — whatever
-     is due soonest.
+   • Left: all timers (tap one for details), NEXT UP — whatever
+     is due soonest — and the Pillars.
    • Right: live mini-charts from your diary (height, pH, EC,
      temperature, humidity) and your last entry.
 
@@ -199,9 +219,13 @@ between devices, use Export / Import (section 8).
    • Indica / Sativa / Ruderalis % is kept as a street label for
      plant shape, leaf width and flowering time — not chemistry.
 
-  STARTER LIBRARY: Phase 1 includes ~28 well-known foundation
-  strains with lineage only (tag: starter-sample). Phase 2 replaces
-  it with the full researched library (ranges, confidence, sources).
+  STRAIN LIBRARY (v2): 100 well-known strains — landraces, classics,
+  OG/Chem, the Cookies family and CBD strains — with family trees,
+  street mix, chemotype, THC (and CBD) ranges, top terpenes,
+  flowering time and origin. These numbers come from AI general
+  knowledge and are marked LOW confidence: use RESEARCH-LIST.txt and
+  your AI to verify them. A researched import replaces the library
+  entry (same dot in the web, your tags kept).
 
 
 --------------------------------------------------------------
@@ -311,10 +335,74 @@ between devices, use Export / Import (section 8).
 
 
 --------------------------------------------------------------
+ 13. PHOTOS
+--------------------------------------------------------------
+  Diary entry > "📷 Add photo" (camera or library). Photos are
+  resized and stored on this device. Tap a thumbnail to view;
+  ◀ ▶ steps through every photo in the project; "⇆ Compare…" shows
+  two photos side by side with how many days apart they are.
+  Exports ask whether to include photos (they make files bigger).
+
+
+--------------------------------------------------------------
+ 14. TARGET RANGES & PROBLEMS
+--------------------------------------------------------------
+  Pick the growing medium (soil / coco / hydro) when creating a
+  project or in the PROJECT tab. Diary readings are checked against
+  general targets for the stage: pH (by medium), EC, temperature,
+  humidity, light hours. Out-of-range values show ⚠ with the target.
+  These are general guidelines — your nutrient line or breeder may
+  differ.
+
+  "Problems spotted" in a diary entry tags pests/diseases. Tapping
+  the tag opens the GROW REFERENCE (also on the Home screen):
+  17 pests, diseases and problems with symptoms, what favors them,
+  when to watch, and prevention — built from McPartland 1996,
+  Punja 2021, the HLVd review (2023) and Cranshaw 2019.
+  General guidance, not a diagnosis.
+
+
+--------------------------------------------------------------
+ 15. DRY / CURE (grow projects)
+--------------------------------------------------------------
+  "Start drying" on harvest day (enter the wet weight), log readings
+  (temperature, room humidity, jar humidity, weight), then "Move to
+  jars". Shows days drying/curing, weight loss %, charts, and warns
+  when readings leave the general targets. "Burped jars" logs a burp;
+  "Add burp timer" puts a daily ring on the Hub.
+
+
+--------------------------------------------------------------
+ 16. PHENO HUNT SCORECARDS
+--------------------------------------------------------------
+  Needs individual plants (Diary > 🪴 Plants). Score each plant 1–10
+  per trait; change traits and weights with "⚖ Traits & weights"
+  (weight 2 = counts double). Plants are ranked by a 0–100 total.
+  "☆ Keeper" marks winners and can add them to the Vault as mothers.
+
+
+--------------------------------------------------------------
+ 17. GENETICS VAULT
+--------------------------------------------------------------
+  Shared by all projects (VAULT tab or Home > Open vault):
+   • Pollen and seeds — quantity, storage, germination tests (%).
+   • Mothers / keepers — with HLVd test result.
+   • Clones — which mother they came from and how many rooted.
+
+
+--------------------------------------------------------------
+ 18. LOOK & COLOR CODING
+--------------------------------------------------------------
+  Settings > Mode: Dark, Light, or Auto (follows your device).
+  Every timer has its own color; that color tints its ring on the
+  Hub and marks the matching action everywhere — quick-log circle,
+  diary entries and the timeline graph.
+
+
+--------------------------------------------------------------
  ROADMAP
 --------------------------------------------------------------
-  Phase 2: full researched strain library, dark & light modes,
-           pest & disease reference, dry/cure tracker, photos.
+  Next:    verify the strain library (RESEARCH-LIST.txt).
   Phase 3: Potential Crossing predictor, goals, Goal Match %,
            IBL profiles.
 ==============================================================

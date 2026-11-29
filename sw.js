@@ -1,6 +1,6 @@
 /* BlackBoxGreens offline cache */
-const CACHE = "bbg-v0.2.0";
-const FILES = ["./","./index.html","./styles.css","./app.js","./data/template.js","./data/sample-strains.js","./data/world-dots.js","./data/blackbox-greens-strain-researcher.json","./manifest.webmanifest","./icons/icon-180.png","./icons/icon-192.png","./icons/icon-512.png"];
+const CACHE = "bbg-v0.3.1";
+const FILES = ["./","./index.html","./styles.css","./app.js","./data/template.js","./data/library.js","./data/world-dots.js","./data/reference.js","./data/blackbox-greens-strain-researcher.json","./manifest.webmanifest","./icons/icon-180.png","./icons/icon-192.png","./icons/icon-512.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))); self.clients.claim(); });
 self.addEventListener("fetch", e => {
