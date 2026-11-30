@@ -1,0 +1,59 @@
+==============================================================
+  BLACKBOXGREENS — STRAIN RESEARCH LIST
+  Library v4 · 495 strains · web-checked 29 Nov 2026
+==============================================================
+
+SOURCES USED (free pages only, slow crawl, no accounts)
+  • Leafly: lab median THC/CBD + terpene ranking. Done for the
+    original 100 strains only; Leafly blocked further automated
+    visits on 29 Nov (Cloudflare). To be retried later.
+  • AllBud: indica/sativa %, THC range, lineage, effects, flavors,
+    aromas — about 330 new strains.
+  • SeedFinder: breeder-stated lineage, flowering days, seed versions
+    — about 350 new strains.
+  • Kannapedia: DNA IDs for the original 100.
+
+CONFIDENCE AT A GLANCE
+  Lineage  — medium/high: 185 · low (one source): 224
+             disputed (sources disagree): 46 · unknown: 40
+  THC      — Leafly lab median (medium): 88
+             AllBud listed range (low): ~330
+             none yet: 66 (mostly autoflowers and seed-only lines)
+  Flowering time from a web source: 348
+
+NEXT PASS — WHEN LEAFLY IS REACHABLE AGAIN
+  Every strain tagged "needs-leafly" (395 strains) gets:
+  lab median THC/CBD, terpene ranking, and Leafly's listed parents.
+  That raises THC to MEDIUM and lets more lineages reach MEDIUM.
+  A second crawl batch (~60 parent strains like Romulan, Tahoe Alien,
+  Sour Dubb, Chem Sister, Juanita la Lagrimosa, Early Resin Berry,
+  Mandarin Sunset, Secret Weapon) is already saved and will be added
+  in the same update.
+
+STILL MISSING FOR EVERY STRAIN (no free source has these)
+  [ ] Terpene PERCENTAGES (rank only)
+  [ ] Height (cm) and yield (g/m², g/plant)
+  [ ] Mold / mildew / pest / cold / heat / drought (1–5), herm risk
+  [ ] BT/BD genotype
+  [ ] Origin map point for modern hybrids
+  -> Best sources: your own grows, breeder pages, lab COAs.
+
+NOTES ON "DISPUTED" STRAINS
+  SeedFinder often lists a seed company's remake under the same
+  name (e.g. a Barney's or Royal Queen version). When that remake's
+  parents differ from the well-known clone, the strain is marked
+  disputed and both versions are in its lineage notes. The seed
+  version is also listed under "other versions".
+
+DNA RED FLAGS (Kannapedia, original 100)
+  • Strawberry Cough ≈ Green Crack (0.008) — likely the same cut.
+  • Blue Dream samples match Durban Poison — likely mislabeled.
+  • Grape Ape sample matches "Headcheese" — likely mislabeled.
+  • Purple Urkle sits next to Runtz — probably a sample artifact.
+
+HOW TO FINISH THE REST WITH YOUR AI
+  1. In BlackBoxGreens: Settings > "AI strain template".
+  2. Upload it to Claude / ChatGPT / Gemini (one with web browsing).
+  3. Ask it to research the strains you care about most, then import
+     the .json it gives back. A researched import replaces the library
+     entry and keeps your tags and notes.

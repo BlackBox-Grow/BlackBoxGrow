@@ -1,6 +1,6 @@
 ==============================================================
   BLACKBOXGREENS  —  Breeding & Grow Diary
-  version 0.3.3
+  version 0.3.4
 ==============================================================
 
 BlackBoxGreens keeps track of cannabis / plant grows and breeding
@@ -219,15 +219,26 @@ between devices, use Export / Import (section 8).
    • Indica / Sativa / Ruderalis % is kept as a street label for
      plant shape, leaf width and flowering time — not chemistry.
 
-  STRAIN LIBRARY (v3): 100 well-known strains — landraces, classics,
-  OG/Chem, the Cookies family and CBD strains. v3 was checked against
-  free public sources (Nov 2026):
-    • Leafly — median THC/CBD % and top-4 terpene ranking (88 strains)
-    • SeedFinder — breeder-stated lineage + flowering days (80 strains)
-    • Kannapedia — DNA sample IDs + nearest-relative notes (59 strains)
-  Values with a web source are MEDIUM confidence; anything still marked
-  "AI" is a LOW-confidence starting point. Open a strain to see its
-  sources, other claimed lineages, DNA notes and a Kannapedia link.
+  STRAIN LIBRARY (v4): 495 strains — landraces, classics, OG/Chem,
+  Cookies/Gelato family, modern dessert strains, CBD lines and
+  autoflowers. Checked against free public sources (Nov 2026):
+    • Leafly — lab median THC/CBD % + terpene ranking (original 88)
+    • AllBud — indica/sativa %, THC range, lineage, effects, flavors,
+      aromas (about 330 new strains)
+    • SeedFinder — breeder-stated lineage + flowering days (about 350)
+    • Kannapedia — DNA sample IDs + nearest-relative notes (59)
+  Lineage is MEDIUM confidence when two sources agree, LOW when only
+  one source lists it, DISPUTED when they disagree (both kept in the
+  notes). THC on the new strains is AllBud's listed range (LOW) until
+  Leafly lab data is added — those strains carry the tag
+  "needs-leafly". Open a strain to see its sources and notes.
+
+  SORTING STRAINS: the Strains list has a sort menu — Name, Most data,
+  Best confidence, THC, CBD, Fastest flowering, Recently updated. The
+  "data %" bar on each strain shows how much of its individual-plant
+  info is filled in (lineage, chemistry, terpenes, flowering, height,
+  yield, resistance, origin, sources). 100% sorts to the top.
+
   Use RESEARCH-LIST.txt and your AI for the rest. A researched import
   replaces the library
   entry (same dot in the web, your tags kept).
