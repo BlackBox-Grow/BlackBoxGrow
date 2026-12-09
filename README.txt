@@ -1,9 +1,9 @@
 ==============================================================
-  BLACKBOXGREENS  —  Breeding & Grow Diary
-  version 0.3.4
+  BLACKBOXGROW  —  Breeding & Grow Diary
+  version 0.4.0  (formerly BlackBoxGreens)
 ==============================================================
 
-BlackBoxGreens keeps track of cannabis / plant grows and breeding
+BlackBoxGrow keeps track of cannabis / plant grows and breeding
 projects: diaries, timers, countdowns, crosses, and an interactive
 "network web" of strains and their parents.
 
@@ -16,22 +16,22 @@ any server. Back up with Export (see section 8).
 --------------------------------------------------------------
 
 WINDOWS
-  1. Unzip "BlackBoxGreens-win.zip" anywhere (e.g. Documents).
-  2. Open the folder and double-click "BlackBoxGreens.exe".
+  1. Unzip "BlackBoxGrow-win.zip" anywhere (e.g. Documents).
+  2. Open the folder and double-click "BlackBoxGrow.exe".
   3. The app isn't signed yet, so Windows may say
      "Windows protected your PC". Click  More info  >  Run anyway.
      You only need to do this once.
-  Tip: right-click BlackBoxGreens.exe > Send to > Desktop (create
+  Tip: right-click BlackBoxGrow.exe > Send to > Desktop (create
   shortcut) to put it on your desktop.
 
 MAC
-  1. Unzip "BlackBoxGreens-mac.zip" and drag "BlackBoxGreens.app"
+  1. Unzip "BlackBoxGrow-mac.zip" and drag "BlackBoxGrow.app"
      into your Applications folder.
   2. The FIRST time only: right-click the app > Open > Open.
   3. If macOS says the app "is damaged" or won't open, open
      Terminal (Applications > Utilities) and paste these two lines:
-        xattr -cr /Applications/BlackBoxGreens.app
-        codesign --force --deep -s - /Applications/BlackBoxGreens.app
+        xattr -cr /Applications/BlackBoxGrow.app
+        codesign --force --deep -s - /Applications/BlackBoxGrow.app
      then open it again. (This gives the app a local signature;
      it's needed because the app isn't signed by Apple yet.)
   Apple Silicon (M1/M2/M3/M4) and Intel Macs each have their own
@@ -39,8 +39,9 @@ MAC
   (Apple menu > About This Mac).
 
 IPHONE (home-screen app)
-  1. Open your BlackBoxGreens web address in SAFARI
-     (e.g. https://YOURNAME.github.io/blackbox-greens/).
+  1. Open your BlackBoxGrow web address in SAFARI
+     (e.g. https://YOURNAME.github.io/blackbox-greens/ — or your new
+     address if you renamed the repo).
   2. Tap the Share button > "Add to Home Screen" > Add.
   3. Open it from the new icon. It runs full-screen and works
      offline after the first visit.
@@ -56,7 +57,7 @@ between devices, use Export / Import (section 8).
 
   Home screen ........ all your projects + the strain catalog
   ⚙ (top right) ...... Settings: theme, units, sounds, backups
-  BLACKBOXGREENS logo  tap it any time to go back Home
+  BLACKBOXGROW logo .. tap it any time to go back Home
   Esc / tap outside .. closes a popup
 
 
@@ -106,18 +107,25 @@ between devices, use Export / Import (section 8).
      it. ✓ Done (or logging that action) resets it to 0.
    • "Days until" counts DOWN to a date (flip, harvest, end of
      cure…). 📅 downloads a calendar file — open it to add the date
-     (with a reminder) to your phone or computer calendar.
+     (with a reminder) to your phone or computer calendar. If it has
+     a linked action (or "every N days"), logging that action rolls
+     it forward to the next date.
+   • A timer resets on its LINKED ACTION. A timer named "Feeding" or
+     "Watering" with no link still matches "fed" / "watered". Tap a
+     red ring to see why it's overdue.
 
-  WARPS (the dotted rings) — grow progress at a glance
-   • Top warp ............ DAYS: one dot per day of the current grow
-                            week (7 dots).
-   • Big bottom warp ..... WEEKS: one dot per week of the whole planned
-                            grow; the dashed-ringed dot is the planned
-                            harvest week.
-   • Inner bottom warp ... STAGE: dots for the planned days of the
-                            current stage; resets at each new stage.
-   Lit dots = done, the pulsing dot = now (red = past the plan),
-   dim dots = still to come. Tap a warp for "Week 6 of 13 · 46%".
+  WEEK SHAPE — the 7-sided shape behind the day number
+   • One piece per day of the calendar week. Sunday is the first
+     piece (top, going clockwise); each day lights one more piece,
+     today's piece glows. It resets every Sunday.
+
+  METERS (under the hub) — grow progress that fills slowly
+   • GROW WEEKS: a bar across the whole planned grow, one tick per
+     week, harvest marked at the end ("WK 6 / 15").
+   • STAGE: each stage as a block sized by its planned length;
+     finished stages are solid, the current one fills day by day
+     ("VEG · D16 of ~28 · ~12 left").
+   Tap a meter for details.
    The plan comes from a countdown named "Harvest", the strain's
    flowering time, or defaults — change it with "Edit plan" or
    PROJECT tab > Grow plan.
@@ -198,19 +206,28 @@ between devices, use Export / Import (section 8).
      set a field (chemotype, generation, breeder, mold resistance…),
      export, or delete.
 
-  ADDING A STRAIN WITH YOUR AI (Claude, ChatGPT, Gemini…):
-   1. Settings > "AI strain template" downloads
-      blackbox-greens-strain-researcher.json
-   2. Upload that file to your AI and type, for example:
-        Fill this out for Blue Dream by Humboldt Seed Organization.
-   3. Save the AI's reply as a .json file.
-   4. STRAINS > "⇪ Import .json" and pick that file.
-  The AI marks every number with a confidence level:
-   HIGH = DNA test / lab results / research
-   MEDIUM = breeder-stated or one lab result
-   LOW = crowd reports or unsourced
-   DISPUTED = sources disagree
-  Sources it used are listed at the bottom of the strain.
+  RESEARCHING STRAINS WITH YOUR AI (Claude, ChatGPT, Gemini…):
+   1. Settings > "Research template (JSON)" downloads
+      blackboxgrow-research-template.json
+   2. Give that file to your AI and type:  Run this template
+   3. The AI asks two things: which strains, and which sources
+      (Leafly, AllBud, SeedFinder, Kannapedia, breeder sites,
+      Weedmaps, CannaLib, or another site). Skip = Leafly only.
+   4. It fills 42 fields per strain plus "other data" (versions,
+      source conflicts, awards…) and grades each one A–F.
+   5. Save the JSON block it gives you as a .json file, then
+      STRAINS > "⇪ Import .json" (or Settings > Import file).
+  Strains already in your list get the new data added (anything
+  the AI didn't find is left as it was; a different lineage is
+  kept under "Other claimed lineages"). New strains are created
+  with the tag "researched". The grade and extras (reviewer %,
+  rating, conflicts, versions…) show at the bottom of the strain.
+  Strains you research yourself are never overwritten by later
+  library updates.
+  Source grades: A = lab / DNA / breeder, B = Leafly / SeedFinder,
+  C = AllBud / Weedmaps / CannaLib, D = unverified.
+  Old filled files from the previous "AI strain template" still
+  import as before.
 
   SCIENCE vs STREET TERMS
    • Chemotype is the scientific label:
@@ -219,19 +236,28 @@ between devices, use Export / Import (section 8).
    • Indica / Sativa / Ruderalis % is kept as a street label for
      plant shape, leaf width and flowering time — not chemistry.
 
-  STRAIN LIBRARY (v4): 495 strains — landraces, classics, OG/Chem,
+  STRAIN LIBRARY (v8): 536 strains — landraces, classics, OG/Chem,
   Cookies/Gelato family, modern dessert strains, CBD lines and
-  autoflowers. Checked against free public sources (Nov 2026):
-    • Leafly — lab median THC/CBD % + terpene ranking (original 88)
-    • AllBud — indica/sativa %, THC range, lineage, effects, flavors,
-      aromas (about 330 new strains)
-    • SeedFinder — breeder-stated lineage + flowering days (about 350)
-    • Kannapedia — DNA sample IDs + nearest-relative notes (59)
-  Lineage is MEDIUM confidence when two sources agree, LOW when only
-  one source lists it, DISPUTED when they disagree (both kept in the
-  notes). THC on the new strains is AllBud's listed range (LOW) until
-  Leafly lab data is added — those strains carry the tag
-  "needs-leafly". Open a strain to see its sources and notes.
+  autoflowers. Checked against free public sources (Dec 2026):
+    • Leafly — every strain checked by hand; lineage, THC/CBD,
+      terpenes, aliases, breeders
+    • SeedFinder — breeders, flowering time, same-name versions
+    • AllBud — lineage, THC range, effects, flavors
+    • Kannapedia — DNA sample IDs + nearest-relative notes
+  When sources give different numbers, the library uses a weighted
+  average (lab/DNA/breeder ×3, Leafly/SeedFinder ×2, others ×1) and
+  lists each source. Every strain has a data grade (A–F) based on
+  how complete it is, how strong its sources are and how sure the
+  identity is. "Kush" is a phenotype group, not a single strain.
+  Same-name strains that are different plants are listed in
+  RESEARCH-LIST.txt.
+
+  RUDERALIS is not a strain — it's the wild type that autoflowering
+  genetics come from, so it's a CATEGORY (like indica/sativa), not a
+  library entry. Autoflowers just say so in their lineage notes.
+  NETWORK > Color by "Flowering" colors every strain as Photoperiod /
+  Autoflower / Fast version, with a key; the Flowering toggles in the
+  filters show or hide each group.
 
   SORTING STRAINS: the Strains list has a sort menu — Name, Most data,
   Best confidence, THC, CBD, Fastest flowering, Recently updated. The
@@ -239,9 +265,9 @@ between devices, use Export / Import (section 8).
   info is filled in (lineage, chemistry, terpenes, flowering, height,
   yield, resistance, origin, sources). 100% sorts to the top.
 
-  Use RESEARCH-LIST.txt and your AI for the rest. A researched import
-  replaces the library
-  entry (same dot in the web, your tags kept).
+  Use RESEARCH-LIST.txt and the research template for the rest. A
+  researched import fills in the library entry (same dot in the web,
+  your tags kept).
 
 
 --------------------------------------------------------------
@@ -423,3 +449,17 @@ between devices, use Export / Import (section 8).
   Phase 3: Potential Crossing predictor, goals, Goal Match %,
            IBL profiles.
 ==============================================================
+
+
+--------------------------------------------------------------
+ WHAT'S NEW IN 0.4.0
+--------------------------------------------------------------
+  • New name: BlackBoxGrow (formerly BlackBoxGreens). Your diaries,
+    strains, photos and settings carry over automatically.
+  • Strain library v8 (536 strains, multi-source, graded A–F).
+  • New research template v3 in Settings, and importing its results.
+  • Strains show their data grade and research extras.
+  • Old BlackBoxGreens backups still import.
+  • Desktop: after installing BlackBoxGrow you can delete the old
+    BlackBoxGreens app. Your data stays (it lives in a separate
+    folder the new app keeps using).

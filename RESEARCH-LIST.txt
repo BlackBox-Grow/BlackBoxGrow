@@ -1,71 +1,55 @@
-==============================================================
-  BLACKBOXGREENS — STRAIN RESEARCH LIST
-  Library v3 · 100 strains · web-checked 29 Nov 2026
-==============================================================
+BlackBoxGrow · Strain Library v8 · Research list
+Built 2026-12-06. v8 = v7 + multi-source pass (AllBud + SeedFinder, manual Chrome browsing).
 
-WHAT v3 FILLED IN FROM FREE PUBLIC SOURCES
-  • Leafly: median THC % / CBD % and top-4 terpene ranking — 88 strains
-  • SeedFinder: breeder-stated lineage + flowering days — 80 strains
-  • Kannapedia: DNA sample ID + nearest-relative notes — 59 strains
-  • Each strain lists its sources (with links) in the strain editor.
-  Web-sourced values = MEDIUM confidence. Anything still tagged "AI"
-  is LOW confidence.
+TOTAL STRAINS: 536
+  Multi-source researched (v8 pass): 155 (AllBud retry found all 16 SeedFinder misses)
+  Still needs research: none. Kush is now tagged pheno-group (a phenotype/type group, not a single strain)
+RESEARCH GRADES: B 69, C 430, D 37
+  (A 75%+ data and strong/good sources · B 50-74% · C 30-49% · D under 30% · F not found)
+  Most strains sit at C because yields, heights and resistance scores are rarely published anywhere.
 
-  Note: the Leafly number is a MEDIAN of tested samples, not a range.
-  The min/max around it is still the AI estimate, widened so the median
-  fits inside it.
+HOW NUMBERS ARE COMBINED (v8)
+- Weighted mean: lab/DNA/breeder x3, Leafly/SeedFinder x2, AllBud/Weedmaps/CannaLib x1.
+  Every source's own value stays in the strain's notes, e.g. "THC — Leafly 15% · earlier library/AllBud 28.5% → weighted mean 19.5%".
+- Flowering: SeedFinder median across breeder listings, combined with Leafly/AllBud the same way.
+SOURCE GRADES (on every source entry): A Kannapedia/lab/breeder · B Leafly/SeedFinder · C AllBud/Weedmaps/CannaLib · D AI/other
 
-STILL MISSING FOR EVERY STRAIN (no free source had these)
-  [ ] Terpene PERCENTAGES (Leafly gives rank only)
-  [ ] Height (cm) and yield (g/m², g/plant)
-  [ ] Mold / mildew / pest / cold / heat / drought (1–5), herm risk
-  [ ] BT/BD genotype
-  -> Best sources: your own grows, breeder pages, lab COAs.
+WHAT v8 ADDED
+- ~97 breeders, flowering times for ~109 strains, indica/sativa/ruderalis mix for ~59, ~179 other breeder versions listed.
+- Autoflowers now have breeder, flowering and ruderalis share from SeedFinder.
+- Same-name strains (Bubblicious, Kryptonite, Mango, Ogre, Purple Power and the v7 list) keep SeedFinder breeders as versions only.
 
-STRAINS WITH NO LAB DATA FOUND (THC/CBD still AI-only)
-  Chitral Kush, Lebanese, Mexican, Oaxacan, Punto Rojo, South Indian,
-  Swazi, Kilimanjaro, Brazilian, Ruderalis, Lowryder, Thin Mint GSC
+WHAT CHANGED IN v7
+- THC/CBD: Leafly value is now the main number; the earlier AllBud value stays in the chemistry notes and in the min-max range.
+- Breeders, aliases, flowering times, grow notes, flavors and effects added from Leafly.
+- Lineage fixes: Skywalker (circular loop removed), Caramel Tsunami (circular loop removed), Cake Batter, Exodus Cheese,
+  California Orange, King Louis XIII, Grape Gas, Face Off OG, Key Lime Pie, Durban Cookies and more. Gaps filled for ~30 strains.
+- Disagreements are kept as "alternate lineages", not overwritten.
+- Same-name / different-plant cases are listed under "other versions" and do NOT take Leafly's numbers.
+- Merged duplicates: Cotton Candy Kush > Cotton Candy · Garlic Cookies > GMO Cookies · Lavender Kush > Lavender ·
+  Fruity Pebbles OG > Fruity Pebbles · Original Glue > Gorilla Glue #4 (old names kept as aliases).
+- Kept separate on purpose: Animal Mintz / Animal Mints, Kush Mintz / Kush Mints, Mazar / Mazar-i-Sharif.
 
-STRAINS WITH NO WEB SOURCE AT ALL
-  Lebanese, Brazilian
-
-FLOWERING TIME STILL AI-ONLY
-  Afghani, Mazar-i-Sharif, Lebanese, Thai, Brazilian, Stardawg,
-  Wedding Cake, Ice Cream Cake, Runtz, Forbidden Fruit, Lemon Tree,
-  Animal Mints, Charlotte's Web, Harle-Tsu, Ringo's Gift
-
-LINEAGE STILL DISPUTED (sources disagree; both versions saved)
-  Northern Lights, Big Bud, Trainwreck, Cheese, Amnesia Haze,
-  Strawberry Cough, Green Crack, Purple Urkle, Bubba Kush,
-  Pineapple Express (Trainwreck × Hawaiian vs Big Bud × Hawaiian Skunk),
-  OG Kush, Sour Diesel, Tahoe OG, Pink Panties, Triangle Kush,
-  Grape Ape, Purple Haze, Charlotte's Web
-
-DNA RED FLAGS WORTH KNOWING (Kannapedia)
-  • Strawberry Cough ≈ Green Crack (distance 0.008): likely the same cut
-    sold under two names.
-  • Blue Dream samples match Durban Poison samples: likely mislabeled.
-  • Grape Ape sample matches "Headcheese": likely mislabeled.
-  • Purple Urkle sits next to Runtz: probably a sample/batch artifact.
-  • Many 2016 StrainSEEK samples cluster together loosely, so treat those
-    matches as weak.
-  • Supporting evidence: Chem '91 close to Original Diesel; Master Kush
-    close to Hindu Kush; Headband close to Skywalker/Triangle OG;
-    Stardawg close to Chem #4; GMO close to Fatso/Garlic.
-
-PARENTS NOT IN THE LIBRARY (shown as grey "ghost" nodes)
-  Alien Cookies, Blue Power, Burmese Kush, California Orange,
-  Chem's Sister, Chocolate Diesel, Colombian × Starfighter, Face Off OG,
-  G13 Haze, Grapefruit, Hawaiian, Jack the Ripper, MK Ultra,
-  Mendocino Purps, NYC Diesel, Purple Afghani, Purple Thai, Sherbert Bx1,
-  Skunk Haze, Snowman, Sour Apple, Sour Dubb, South Florida OG,
-  Swiss landrace, The Y, Tres Dawg, William's Wonder
-  (Kannapedia has DNA samples for Face Off OG RSP10146 and
-   NYC Diesel RSP10028.)
-
-HOW TO FINISH THE REST WITH YOUR AI
-  1. In BlackBoxGreens: Settings > "AI strain template".
-  2. Upload it to Claude / ChatGPT / Gemini (one with web browsing).
-  3. Ask it to research the strains above, then import the .json it
-     gives back. A researched import replaces the library entry and
-     keeps your tags and notes.
+SAME-NAME VERSIONS RECORDED (22):
+  - Blue Power
+  - Black Mamba
+  - White Truffle
+  - Mango
+  - Tropical Haze
+  - Strawberry Shortcake
+  - Strawberry Lemonade
+  - Cherry Bomb
+  - Medicine Man
+  - Nebula
+  - Apples and Bananas
+  - Candy Cane
+  - Jack Frost
+  - Pink Lemonade
+  - Special Sauce
+  - Royal Highness
+  - Blackberry
+  - Sour Pez
+  - Sour Grapes
+  - Lemon Pound Cake
+  - Purple Cookies
+  - Afghani Hawaiian

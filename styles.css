@@ -1,4 +1,4 @@
-/* BlackBoxGreens — HUD glass styles */
+/* BlackBoxGrow — HUD glass styles */
 :root{
   --bg:#04070a; --bg2:#070c10;
   --text:#d8e6ee; --dim:#7d909c; --faint:#3a4a55;
@@ -331,3 +331,29 @@ table.score input{width:58px;padding:6px}
 .data-meter{position:relative;display:inline-flex;align-items:center;width:58px;height:16px;border:1px solid var(--line);border-radius:5px;overflow:hidden;flex:none}
 .data-meter i{position:absolute;left:0;top:0;bottom:0;background:var(--accent);opacity:.28}
 .data-meter b{position:relative;width:100%;text-align:center;font:500 10px var(--mono);color:var(--text)}
+/* weekday heptagon (behind the day number) */
+.hw{fill:var(--accent);fill-opacity:0;stroke:var(--accent);stroke-opacity:.18;stroke-width:1}
+.hw.lit{fill-opacity:.2}
+.hw.today{fill-opacity:.36;filter:drop-shadow(0 0 6px var(--accent))}
+.hw-edge{fill:none;stroke:var(--accent);stroke-opacity:.45;stroke-width:1.4}
+/* hub meters */
+.hub-meters{display:flex;flex-direction:column;gap:10px;margin:6px 4px 4px}
+.meter{all:unset;display:block;cursor:pointer;padding:8px 10px;border:1px solid var(--line);border-radius:12px;background:var(--overlay,rgba(0,0,0,.2))}
+.meter:hover{border-color:var(--accent)}
+.m-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:6px}
+.m-head .bad{color:var(--bad)}
+.m-track{position:relative;height:8px;border-radius:6px;background:var(--line);overflow:hidden}
+.m-track>b{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,var(--accent2),var(--accent));border-radius:6px;box-shadow:0 0 8px var(--accent);transition:width .6s}
+.m-track>b.over{background:var(--bad);box-shadow:0 0 8px var(--bad)}
+.m-tick{position:absolute;top:0;bottom:0;width:1px;background:var(--surface);opacity:.7}
+.m-harvest{position:absolute;right:0;top:0;bottom:0;width:3px;background:var(--warn,#c98420)}
+.m-stages{display:flex;gap:3px}
+.m-seg{position:relative;height:8px;border-radius:4px;background:var(--line);overflow:visible;min-width:14px}
+.m-seg>b{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:var(--accent);opacity:.9}
+.m-seg.done>b{opacity:.55}
+.m-seg.cur>b{box-shadow:0 0 8px var(--accent)}
+.m-seg.over>b{background:var(--bad)}
+.m-seg>span{position:absolute;top:11px;left:0;font:9px var(--mono);letter-spacing:1px;text-transform:uppercase;color:var(--dim);white-space:nowrap}
+.m-seg.cur>span{color:var(--accent2)}
+.m-stages{padding-bottom:14px}
+.low-power .m-track>b{transition:none}

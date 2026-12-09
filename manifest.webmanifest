@@ -1,6 +1,6 @@
 {
-  "name": "BlackBoxGreens",
-  "short_name": "BlackBoxGreens",
+  "name": "BlackBoxGrow",
+  "short_name": "BlackBoxGrow",
   "description": "Cannabis & plant breeding and grow diary",
   "start_url": "./index.html",
   "scope": "./",

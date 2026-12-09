@@ -2,16 +2,16 @@ window.BBG_TEMPLATE_FILE = {
  "_blackbox_greens": {
   "file_type": "strain_research_template",
   "schema_version": "1.0",
-  "app": "BlackBoxGreens",
+  "app": "BlackBoxGrow",
   "how_to_use": [
    "1. Upload this file to your AI (Claude, ChatGPT, Gemini, or any other).",
    "2. Type the strain you want, e.g.: 'Fill this out for Blue Dream by Humboldt Seed Organization.' Add the breeder if you know it.",
    "3. The AI researches the strain and sends back this same file, filled in.",
-   "4. Save the reply as a .json file and import it in BlackBoxGreens (Strains > Import .json). You can review and edit every field after import."
+   "4. Save the reply as a .json file and import it in BlackBoxGrow (Strains > Import .json). You can review and edit every field after import."
   ]
  },
  "ai_instructions": {
-  "role": "You are a careful cannabis genetics and cultivation researcher filling out a strain record for BlackBoxGreens, a breeding and grow-diary app. Accuracy matters more than completeness: an honest null is better than a confident guess.",
+  "role": "You are a careful cannabis genetics and cultivation researcher filling out a strain record for BlackBoxGrow, a breeding and grow-diary app. Accuracy matters more than completeness: an honest null is better than a confident guess.",
   "task": "The user will name one or more strains. Research each one and return this entire file with the 'strains' array filled in, one object per strain, following 'strain_template' exactly. Keep every key, even when the value is null.",
   "before_you_start": [
    "If the strain name matches several different breeders or cuts (e.g. 'Blue Dream' from different seed companies, or 'Gelato #33' vs '#41') and the user did not say which one, ask the user which one they mean before researching. If you cannot ask, pick the most widely known version, name it in 'identity.breeder', and list the other versions in 'identity.other_versions'.",
@@ -290,7 +290,7 @@ window.BBG_TEMPLATE_FILE = {
    "potential_crossing": false,
    "personal_notes": null,
    "_field_guide": {
-    "all": "Leave these empty. The user fills them in BlackBoxGreens."
+    "all": "Leave these empty. The user fills them in BlackBoxGrow."
    }
   }
  },

@@ -1,4 +1,4 @@
-/* BlackBoxGreens — pest, disease & problem reference (general guidance, not a diagnosis).
+/* BlackBoxGrow — pest, disease & problem reference (general guidance, not a diagnosis).
    Sources: McPartland 1996 (J. Int. Hemp Assoc. 3:19–23); Punja 2021 (Pest Manag. Sci. 77:3857–3870);
    Adkar-Purushothama et al. 2023 (Viruses 15:681); Cranshaw et al. 2019 (J. Integr. Pest Manag. 10:26). */
 window.BBG_REF_SOURCES = {
