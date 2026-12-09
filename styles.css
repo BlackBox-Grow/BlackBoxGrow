@@ -63,7 +63,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .icon-btn:hover{border-color:rgba(var(--accent-rgb),.6);box-shadow:0 0 12px rgba(var(--accent-rgb),.3)}
 
 #view{position:fixed;inset:calc(68px + var(--safe-top)) 8px calc(8px + var(--safe-bot)) 8px;z-index:5;overflow:auto;scrollbar-width:thin}
-.page{max-width:1200px;margin:0 auto;padding:4px 2px 40px;animation:rise .35s ease}
+.page{max-width:1760px;width:91vw;margin:0 auto;padding:4px 2px 40px;animation:rise .35s ease}
 @keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 .low-power .page{animation:none}
 
@@ -214,7 +214,7 @@ legend{font-family:var(--mono);font-size:11px;letter-spacing:.18em;color:var(--a
 .hub-core{position:relative;padding:12px;min-height:520px;display:flex;flex-direction:column}
 .hub-core-top{display:flex;justify-content:space-between;align-items:center}
 .hub-svg-wrap{position:relative;flex:1;display:flex;align-items:center;justify-content:center}
-.hub-svg{width:100%;max-width:620px;height:auto;overflow:visible}
+.hub-svg{width:100%;max-width:760px;height:auto;overflow:visible}
 .hub-legend{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;font-size:11px;font-family:var(--mono);margin-top:6px}
 .hub-legend .lg{display:flex;align-items:center;gap:6px}
 .holo-disc{fill:rgba(var(--accent-rgb),.05);stroke:rgba(var(--accent-rgb),.25)}
@@ -370,3 +370,4 @@ table.score input{width:58px;padding:6px}
 .ydial .yglow.over{animation:ypulse .9s ease-in-out infinite}
 @keyframes ypulse{0%,100%{opacity:1}50%{opacity:.45}}
 .low-power .ydial .yt-mon.cur,.low-power .ydial .yglow{animation:none}
+@media (max-width:900px){ .page{width:auto} }

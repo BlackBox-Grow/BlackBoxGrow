@@ -1,6 +1,6 @@
 ==============================================================
   BLACKBOXGROW  —  Breeding & Grow Diary
-  version 0.5.0  (formerly BlackBoxGreens)
+  version 0.5.1  (formerly BlackBoxGreens)
 ==============================================================
 
 BlackBoxGrow keeps track of cannabis / plant grows and breeding
@@ -494,6 +494,13 @@ between devices, use Export / Import (section 8).
            IBL profiles.
 ==============================================================
 
+
+--------------------------------------------------------------
+ WHAT'S NEW IN 0.5.1
+--------------------------------------------------------------
+  • Wider workspace on big screens (uses ~91% of the window).
+  • Flowering color key: Fast version folded into Photoperiod.
+  • Network lines between strains are a little thicker.
 
 --------------------------------------------------------------
  WHAT'S NEW IN 0.5.0

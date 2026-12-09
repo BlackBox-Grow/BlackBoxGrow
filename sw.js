@@ -1,5 +1,5 @@
 /* BlackBoxGrow offline cache */
-const CACHE = "bbg-v0.5.0";
+const CACHE = "bbg-v0.5.1";
 const FILES = ["./","./index.html","./styles.css","./app.js","./data/template.js","./data/library.js","./data/world-dots.js","./data/reference.js","./data/research-template.js","./data/strain-research-template.json","./manifest.webmanifest","./icons/mark.svg","./icons/icon-180.png","./icons/icon-192.png","./icons/icon-512.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))); self.clients.claim(); });

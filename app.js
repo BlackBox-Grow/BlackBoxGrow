@@ -1148,8 +1148,8 @@ function renderNetwork(body, p){
       const down = sel && (sets.down.has(l.b)) && (l.a===sel || sets.down.has(l.a));
       const upL = sel && (sets.up.has(l.a)) && (l.b===sel || sets.up.has(l.b));
       const hot = tree || down || upL;
-      const col = hot ? (down || (tree && l.a.depth>=0) ? "rgba(255,179,71,.85)" : `rgba(${rgb},.85)`) : `rgba(${rgb},${sel?.05:.22})`;
-      ctx.strokeStyle = col; ctx.lineWidth = (hot?1.8:1)*dpr; ctx.beginPath();
+      const col = hot ? (down || (tree && l.a.depth>=0) ? "rgba(255,179,71,.85)" : `rgba(${rgb},.85)`) : `rgba(${rgb},${sel?.06:.3})`;
+      ctx.strokeStyle = col; ctx.lineWidth = (hot?2.4:1.6)*dpr; ctx.beginPath();
       if(tree){ const my = (y1+y2)/2; ctx.moveTo(x1,y1); ctx.bezierCurveTo(x1,my,x2,my,x2,y2); } else { ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); }
       ctx.stroke();
       if(tree) arrow(x2, y2-30*dpr, x2, y2, rad(l.b), 4.5*dpr*Math.min(1.2,Math.sqrt(k)), col);
@@ -1270,7 +1270,7 @@ function openSettings(){
     <div class="h-label" style="margin-bottom:8px">Data</div>
     <div class="row"><button class="btn" id="st-exp">⇩ Export everything</button><button class="btn" id="st-imp">⇪ Import file</button><button class="btn" id="st-tpl">⇩ Research template (JSON)</button><button class="btn" id="st-siri">🎙 Siri / voice setup</button></div>
     <div class="tiny muted" style="margin-top:8px">All data stays on this device. Back up regularly with Export.</div>
-    <hr class="sep"><div class="row"><button class="btn danger" id="st-reset">Erase all data</button><span class="tiny muted mono">BlackBoxGrow · v0.5.0</span></div>
+    <hr class="sep"><div class="row"><button class="btn danger" id="st-reset">Erase all data</button><span class="tiny muted mono">BlackBoxGrow · v0.5.1</span></div>
     <div class="modal-actions"><button class="btn primary" data-close>Done</button></div>`, render);
   $$(".sw",m).forEach(b => b.onclick = () => { st.theme = b.dataset.t; $$(".sw",m).forEach(x=>x.classList.remove("on")); b.classList.add("on"); applySettings(); save(); sfx.ok(); });
   $("#st-hud",m).onchange = e => { st.hud = e.target.value; applySettings(); save(); };
