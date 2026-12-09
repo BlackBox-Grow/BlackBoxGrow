@@ -1,0 +1,55 @@
+BlackBoxGrow · Strain Library v8 · Research list
+Built 2026-12-06. v8 = v7 + multi-source pass (AllBud + SeedFinder, manual Chrome browsing).
+
+TOTAL STRAINS: 536
+  Multi-source researched (v8 pass): 155 (AllBud retry found all 16 SeedFinder misses)
+  Still needs research: none. Kush is now tagged pheno-group (a phenotype/type group, not a single strain)
+RESEARCH GRADES: B 69, C 430, D 37
+  (A 75%+ data and strong/good sources · B 50-74% · C 30-49% · D under 30% · F not found)
+  Most strains sit at C because yields, heights and resistance scores are rarely published anywhere.
+
+HOW NUMBERS ARE COMBINED (v8)
+- Weighted mean: lab/DNA/breeder x3, Leafly/SeedFinder x2, AllBud/Weedmaps/CannaLib x1.
+  Every source's own value stays in the strain's notes, e.g. "THC — Leafly 15% · earlier library/AllBud 28.5% → weighted mean 19.5%".
+- Flowering: SeedFinder median across breeder listings, combined with Leafly/AllBud the same way.
+SOURCE GRADES (on every source entry): A Kannapedia/lab/breeder · B Leafly/SeedFinder · C AllBud/Weedmaps/CannaLib · D AI/other
+
+WHAT v8 ADDED
+- ~97 breeders, flowering times for ~109 strains, indica/sativa/ruderalis mix for ~59, ~179 other breeder versions listed.
+- Autoflowers now have breeder, flowering and ruderalis share from SeedFinder.
+- Same-name strains (Bubblicious, Kryptonite, Mango, Ogre, Purple Power and the v7 list) keep SeedFinder breeders as versions only.
+
+WHAT CHANGED IN v7
+- THC/CBD: Leafly value is now the main number; the earlier AllBud value stays in the chemistry notes and in the min-max range.
+- Breeders, aliases, flowering times, grow notes, flavors and effects added from Leafly.
+- Lineage fixes: Skywalker (circular loop removed), Caramel Tsunami (circular loop removed), Cake Batter, Exodus Cheese,
+  California Orange, King Louis XIII, Grape Gas, Face Off OG, Key Lime Pie, Durban Cookies and more. Gaps filled for ~30 strains.
+- Disagreements are kept as "alternate lineages", not overwritten.
+- Same-name / different-plant cases are listed under "other versions" and do NOT take Leafly's numbers.
+- Merged duplicates: Cotton Candy Kush > Cotton Candy · Garlic Cookies > GMO Cookies · Lavender Kush > Lavender ·
+  Fruity Pebbles OG > Fruity Pebbles · Original Glue > Gorilla Glue #4 (old names kept as aliases).
+- Kept separate on purpose: Animal Mintz / Animal Mints, Kush Mintz / Kush Mints, Mazar / Mazar-i-Sharif.
+
+SAME-NAME VERSIONS RECORDED (22):
+  - Blue Power
+  - Black Mamba
+  - White Truffle
+  - Mango
+  - Tropical Haze
+  - Strawberry Shortcake
+  - Strawberry Lemonade
+  - Cherry Bomb
+  - Medicine Man
+  - Nebula
+  - Apples and Bananas
+  - Candy Cane
+  - Jack Frost
+  - Pink Lemonade
+  - Special Sauce
+  - Royal Highness
+  - Blackberry
+  - Sour Pez
+  - Sour Grapes
+  - Lemon Pound Cake
+  - Purple Cookies
+  - Afghani Hawaiian
