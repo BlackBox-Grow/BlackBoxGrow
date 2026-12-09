@@ -63,6 +63,10 @@ if((S.libraryVersion||1) < (window.BBG_LIBRARY_VERSION||1)){
     S.strains.push(ns); });
   S.libraryVersion = window.BBG_LIBRARY_VERSION; setTimeout(()=>toast("Strain library updated to v"+S.libraryVersion), 800);
 }
+// v0.5.0: Watered / Fed become "days until" countdowns that roll forward each time you log them
+if(!S.mig050){ (S.projects||[]).forEach(p => (p.timers||[]).forEach(t => {
+  if(t.kind==="since" && t.every && (t.action==="watered"||t.action==="fed")){ t.kind="until"; t.created=t.date; t.date=new Date(new Date(t.date).getTime()+t.every*DAY).toISOString(); } }));
+  S.mig050 = true; setTimeout(() => save(), 0); }
 let saveT;
 function flush(){ clearTimeout(saveT); saveT = null; try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){ toast("Storage full — export a backup"); } }
 function save(){ clearTimeout(saveT); saveT = setTimeout(flush, 120); }
@@ -236,9 +240,12 @@ function openNewProject(){
       <label class="f">Start date<input type="date" id="np-start" value="${todayISO()}"></label>
       <label class="f">Growing medium<select id="np-med"><option value="soil">Soil</option><option value="coco">Coco</option><option value="hydro">Hydro</option></select></label>
     </div>
+    <div class="tiny muted" id="np-medhint" style="margin-top:6px"></div>
     <div class="row" style="margin-top:14px"><label class="switch"><input type="checkbox" id="np-lib" checked><span></span></label>
       <div><div>Include known strain library</div><div class="tiny muted">Shows the ~500-strain library in this project's network web (you can hide it later with filters).</div></div></div>
     <div class="modal-actions"><button class="btn ghost" data-close>Cancel</button><button class="btn primary" id="np-go" disabled>Create</button></div>`);
+  const medHint = () => { const mp = MEDIUM_PLAN[$("#np-med",m).value]; $("#np-medhint",m).textContent = `Grow projects start with ${mp.water?`Watered every ${mp.water}d and `:""}${mp.water?"Fed":"Reservoir / fed"} every ${mp.feed}d countdowns. ${mp.note} You can change them any time.`; };
+  $("#np-med",m).onchange = medHint; medHint();
   $$(".choice", m).forEach(c => c.onclick = () => { $$(".choice",m).forEach(x=>x.classList.remove("on")); c.classList.add("on"); st.mode = c.dataset.mode; $("#np-go",m).disabled = false; });
   $("#np-go",m).onclick = () => {
     const p = {id:uid("pr"), name: $("#np-name",m).value.trim() || (st.mode==="breed"?"Breeding Project":"Grow Project"),
@@ -247,8 +254,7 @@ function openNewProject(){
       stageDates:{}, entries:[], timers:[], crosses:[], plants:[], linkedId:null, created: Date.now(), updated: Date.now()};
     if(p.mode==="grow"){
       p.stageDates.seedling = p.started;
-      p.timers.push({id:uid("tm"), label:"Watered", kind:"since", action:"watered", date:p.started, every:2});
-      p.timers.push({id:uid("tm"), label:"Fed", kind:"since", action:"fed", date:p.started, every:7});
+      p.timers.push(...defaultGrowTimers(p));
     }
     S.projects.push(p); save(); closeModal(); sfx.ok(); toast("Project created");
     go({view:"project", id:p.id, tab: p.mode==="grow"?"hub":"network"});
@@ -379,6 +385,7 @@ function openTimer(p, t){
       <label class="f">Linked action<select id="t-act"><option value="">— none —</option>${ACTIONS.map(a=>`<option ${t.action===a?"selected":""}>${a}</option>`).join("")}</select></label>
     </div>
     <div class="tiny muted" style="margin-top:8px">Logging the linked action resets a "Days since" timer, and rolls a "Days until" timer forward by its "every" days. Countdowns can be added to your phone/PC calendar (📅).</div>
+    <div class="tiny muted" style="margin-top:6px">${esc(medPlan(p).note)} ${esc(LIFT_TIP)}</div>
     <div class="modal-actions">${isNew?"":`<button class="btn danger" id="t-del">Delete</button>`}<button class="btn ghost" data-close>Cancel</button><button class="btn primary" id="t-save">Save</button></div>`);
   $("#t-save",m).onclick = () => {
     t.label = $("#t-label",m).value.trim() || "Timer"; t.kind = $("#t-kind",m).value; t.every = num($("#t-every",m).value);
@@ -386,6 +393,21 @@ function openTimer(p, t){
     if(isNew){ t.created = new Date().toISOString(); p.timers.push(t); }
     p.updated = Date.now(); save(); closeModal(); sfx.ok(); render(); };
   const del = $("#t-del",m); if(del) del.onclick = () => { p.timers = p.timers.filter(x=>x!==t); save(); closeModal(); sfx.close(); render(); };
+}
+
+function offerMediumTimers(p){
+  const mp = medPlan(p), ts = p.timers||[], wt = ts.find(t=>t.action==="watered"), ft = ts.find(t=>t.action==="fed");
+  const m = modal(`<h2>Update watering &amp; feeding?</h2><div class="small" style="margin-top:8px">${esc(mp.note)}</div>
+    <div class="small" style="margin-top:10px">Suggested for ${esc(mp.label)}: ${mp.water?`<b>water every ${mp.water}d</b>, `:"<b>no watering timer</b>, "}<b>${mp.water?"feed":"reservoir / feed"} every ${mp.feed}d</b>.</div>
+    <div class="tiny muted" style="margin-top:6px">Now: ${wt?`Watered every ${wt.every??"—"}d`:"no Watered timer"} · ${ft?`Fed every ${ft.every??"—"}d`:"no Fed timer"}. Nothing changes unless you tap Update.</div>
+    <div class="modal-actions"><button class="btn ghost" data-close>Keep mine</button><button class="btn primary" id="mt-go">Update</button></div>`);
+  $("#mt-go",m).onclick = () => {
+    const now = new Date();
+    const setT = (t, every, label, action) => { if(!every){ if(t) p.timers = p.timers.filter(x=>x!==t); return; }
+      if(!t){ t = {id:uid("tm"), label, kind:"until", action, created:now.toISOString(), date:new Date(now.getTime()+every*DAY).toISOString(), every}; p.timers.push(t); return; }
+      const last = t.kind==="until" ? new Date(t.created||now) : new Date(t.date); t.kind="until"; t.every=every; t.created=last.toISOString(); t.date=new Date(last.getTime()+every*DAY).toISOString(); };
+    setT(wt, mp.water, "Watered", "watered"); setT(ft, mp.feed, p.medium==="hydro"?"Reservoir / fed":"Fed", "fed");
+    p.updated=Date.now(); save(); closeModal(); sfx.ok(); toast("Watering & feeding updated"); render(); };
 }
 
 /* ============================ DIARY ============================ */
@@ -659,7 +681,9 @@ function strainMeta(s){
 }
 function dominance(s){ const m = get(s,"street_profile.species_mix")||{}; const i=m.indica, sa=m.sativa, r=m.ruderalis;
   if(i==null && sa==null && r==null) return null;
-  if((r||0) >= 50) return "ruderalis"; if((i||0) >= 60) return "indica-dom"; if((sa||0) >= 60) return "sativa-dom"; return "hybrid"; }
+  // ruderalis isn't a street type (autos are under Flowering): judge by the indica / sativa share of what's left
+  if((i||0)+(sa||0) > 0 && (r||0) > 0){ const t = (i||0)+(sa||0); if((i||0)/t >= .6) return "indica-dom"; if((sa||0)/t >= .6) return "sativa-dom"; return "hybrid"; }
+  if((r||0) >= 50) return "hybrid"; if((i||0) >= 60) return "indica-dom"; if((sa||0) >= 60) return "sativa-dom"; return "hybrid"; }
 // how complete an entry is, for the individual strain (0–100)
 const DATA_FIELDS = [
   s=>!/^unknown$/i.test(get(s,"identity.breeder")||"unknown"), s=>!/^unknown$/i.test(get(s,"identity.generation")||"unknown"),
@@ -879,7 +903,7 @@ const TRAITS = {
   chemotype:{label:"Chemotype", color:s=>CHEMO[get(s,"chemotype.type")]||"#5c6b75", legend:()=>[["Type I · THC",CHEMO.I],["Type II · balanced",CHEMO.II],["Type III · CBD",CHEMO.III],["Type IV · CBG",CHEMO.IV],["Unknown","#5c6b75"]]},
   thc:{label:"THC", color:s=>{ const t = get(s,"chemotype.thc_pct")||{}; const v = t.avg??(t.min!=null&&t.max!=null?(t.min+t.max)/2:null); return v==null?"#5c6b75":heat(v/30); }, legend:()=>[["0%",heat(0)],["10%",heat(.33)],["20%",heat(.66)],["30%+",heat(1)],["No data","#5c6b75"]]},
   origin:{label:"Origin", color:s=>{ const z = originZone(s); return z ? ZONES.find(x=>x[0]===z)[1] : "#5c6b75"; }, legend:()=>ZONES.map(z=>[z[0],z[1]]).concat([["Unknown","#5c6b75"]])},
-  flowering:{label:"Flowering", color:s=>({photoperiod:"#4dc3ff",autoflower:"#ffb347",fast_version:"#ff7ad9"}[get(s,"growth.flowering_trigger")]||"#5c6b75"), legend:()=>[["Photoperiod","#4dc3ff"],["Autoflower","#ffb347"],["Fast version","#ff7ad9"],["Unknown","#5c6b75"]]},
+  flowering:{label:"Flowering", color:s=>({photoperiod:"#4dc3ff",autoflower:"#ffb347",fast_version:"#4dc3ff"}[get(s,"growth.flowering_trigger")]||"#5c6b75"), legend:()=>[["Photoperiod","#4dc3ff"],["Autoflower","#ffb347"],["Fast version","#ff7ad9"],["Unknown","#5c6b75"]]},
   mold:{label:"Mold resist.", color:s=>{ const v = get(s,"resistance.mold_bud_rot_1to5"); return v==null?"#5c6b75":heat(1-(v-1)/4); }, legend:()=>[["5 · strong",heat(0)],["3",heat(.5)],["1 · weak",heat(1)],["No data","#5c6b75"]]},
   generation:{label:"Generation", color:s=>{ const g = get(s,"identity.generation")||"unknown"; return g==="landrace"?"#c8a96a":g==="IBL"?"#5dffb0":g==="unknown"?"#5c6b75":`hsl(${hashHue(g)},80%,62%)`; }, legend:()=>[["Landrace","#c8a96a"],["IBL","#5dffb0"],["Others by hue",null]]}
 };
@@ -891,11 +915,11 @@ function renderNetwork(body, p){
   const w = el(`<div class="net-wrap">
     <div class="glass net-side">
       <div><div class="h-label">Color by</div><div class="chips" style="margin-top:6px" id="nf-trait">${Object.entries(TRAITS).map(([k,t])=>`<span class="chip ${f.trait===k?"on":""}" data-v="${k}">${t.label}</span>`).join("")}</div></div>
-      <div><div class="h-label">Size by</div><div class="chips" style="margin-top:6px" id="nf-size">${[["offspring","Offspring"],["stability","Stability"],["uniform","Uniform"]].map(([k,l])=>`<span class="chip ${f.size===k?"on":""}" data-v="${k}">${l}</span>`).join("")}</div></div>
+      <div><div class="h-label">Size by</div><div class="chips" style="margin-top:6px" id="nf-size">${[["offspring","Offspring"],["weeks","Flowering weeks"],["stability","Stability"],["uniform","Uniform"]].map(([k,l])=>`<span class="chip ${f.size===k?"on":""}" data-v="${k}">${l}</span>`).join("")}</div></div>
       <div><div class="h-label">Show</div><div class="chips" style="margin-top:6px" id="nf-src">${[["all","All"],["user","Mine"],["library","Library"]].map(([k,l])=>`<span class="chip ${f.src===k?"on":""}" data-v="${k}">${l}</span>`).join("")}</div></div>
-      <div><div class="h-label">Street type</div><div class="chips" style="margin-top:6px" id="nf-dom">${[["indica-dom","Indica"],["sativa-dom","Sativa"],["hybrid","Hybrid"],["ruderalis","Ruderalis"],["none","No data"]].map(([k,l])=>`<span class="chip ${f.dom[k]?"on":""}" data-v="${k}">${l}</span>`).join("")}</div></div>
+      <div><div class="h-label">Street type</div><div class="chips" style="margin-top:6px" id="nf-dom">${[["indica-dom","Indica"],["sativa-dom","Sativa"],["hybrid","Hybrid"],["none","No data"]].map(([k,l])=>`<span class="chip ${f.dom[k]?"on":""}" data-v="${k}">${l}</span>`).join("")}</div></div>
       <div><div class="h-label">Chemotype</div><div class="chips" style="margin-top:6px" id="nf-chemo">${["I","II","III","IV","none"].map(k=>`<span class="chip ${f.chemo[k]?"on":""}" data-v="${k}">${k==="none"?"Unknown":"Type "+k}</span>`).join("")}</div></div>
-      <div><div class="h-label">Flowering</div><div class="chips" style="margin-top:6px" id="nf-trig">${[["photoperiod","Photo"],["autoflower","Auto"],["fast_version","Fast"],["none","Unknown"]].map(([k,l])=>`<span class="chip ${f.trig[k]?"on":""}" data-v="${k}">${l}</span>`).join("")}</div></div>
+      <div><div class="h-label">Flowering</div><div class="chips" style="margin-top:6px" id="nf-trig">${[["photoperiod","Photo"],["autoflower","Auto"],["none","Unknown"]].map(([k,l])=>`<span class="chip ${f.trig[k]?"on":""}" data-v="${k}">${l}</span>`).join("")}</div></div>
       <div><div class="spread"><div class="h-label">Min THC</div><span class="mono small accent" id="nf-thcv">${f.thcMin}%</span></div><input type="range" min="0" max="35" value="${f.thcMin}" id="nf-thc"><div class="tiny muted">Strains without THC data stay visible unless this is above 0.</div></div>
       <div class="list">
         <label class="row small"><label class="switch"><input type="checkbox" id="nf-pc" ${f.pcOnly?"checked":""}><span></span></label>Potential crossing only</label>
@@ -940,6 +964,7 @@ function renderNetwork(body, p){
   $("#nf-q",w).onkeydown = e => { if(e.key!=="Enter") return; const n = norm(e.target.value); const hit = NET.nodes.find(x=>norm(x.name)===n) || NET.nodes.find(x=>norm(x.name).includes(n)); if(hit){ focusKey(hit.key); } else { sfx.warn(); toast("Not found"); } };
 
   const cv = $("#net",w), ctx = cv.getContext("2d");
+  if(p.netPosV !== 2){ p.netPos = {}; p.netPosV = 2; }
   NET = {nodes:[], links:[], cam:{x:0,y:0,k:1}, alpha:1, sel:null, hover:null, t:0, pos: p.netPos || {}};
   const stage = $(".net-stage",w);
   function resize(){ const r = stage.getBoundingClientRect(); cv.width = r.width*devicePixelRatio; cv.height = r.height*devicePixelRatio; cv.style.width=r.width+"px"; cv.style.height=r.height+"px"; }
@@ -963,7 +988,12 @@ function renderNetwork(body, p){
         if(pnode && pnode!==child){ links.push({a:pnode, b:child}); pnode.kids++; } });
     });
     nodes.forEach(n => { const st = n.s && get(n.s,"breeding_profile.stability_1to5");
-      n.r = f.size==="uniform"?7 : f.size==="stability"? (st?4+st*2.2:5) : 5 + Math.sqrt(n.kids)*3.4; if(n.ghost) n.r = Math.min(n.r,5); });
+      const fw = n.s && midR(get(n.s,"growth.flowering_weeks"));
+      n.r = f.size==="uniform" ? 7
+        : f.size==="stability" ? (st ? 3 + st*st*1.3 : 4)
+        : f.size==="weeks" ? (fw ? clamp(3 + Math.pow(Math.max(0, fw-6), 1.5)*2.1, 3, 40) : 3)
+        : Math.min(48, 4 + Math.pow(n.kids, .62)*4.2);
+      if(n.ghost) n.r = Math.min(n.r,5); });
     NET.nodes = nodes; NET.links = links; NET.byKey = byKey;
     if(NET.sel && !byKey.has(NET.sel.key)) select(null); else if(NET.sel) select(byKey.get(NET.sel.key), true);
     drawLegend(); reheat(.6);
@@ -1058,13 +1088,34 @@ function renderNetwork(body, p){
   function step(){
     const N = NET.nodes, a = NET.alpha;
     for(let i=0;i<N.length;i++){ const n = N[i];
-      for(let j=i+1;j<N.length;j++){ const m = N[j]; let dx = n.x-m.x, dy = n.y-m.y, d2 = dx*dx+dy*dy+.01; if(d2>250000) continue;
-        const F = 1800/d2 * a; const d = Math.sqrt(d2); dx/=d; dy/=d; n.vx+=dx*F; n.vy+=dy*F; m.vx-=dx*F; m.vy-=dy*F; } }
-    for(const l of NET.links){ const dx = l.b.x-l.a.x, dy = l.b.y-l.a.y, d = Math.sqrt(dx*dx+dy*dy)||1, k = (d-70)*.02*a;
+      for(let j=i+1;j<N.length;j++){ const m = N[j]; let dx = n.x-m.x, dy = n.y-m.y, d2 = dx*dx+dy*dy+.01; if(d2>640000) continue;
+        const d = Math.sqrt(d2), gap = n.r+m.r+10; let F = (4200 + (n.r+m.r)*90)/d2 * a; if(d < gap) F += (gap-d)*.12*Math.max(a,.2); F = Math.min(F, 12); dx/=d; dy/=d; n.vx+=dx*F; n.vy+=dy*F; m.vx-=dx*F; m.vy-=dy*F; } }
+    for(const l of NET.links){ const dx = l.b.x-l.a.x, dy = l.b.y-l.a.y, d = Math.sqrt(dx*dx+dy*dy)||1, k = (d-(120+l.a.r+l.b.r))*.016*a;
       const fx = dx/d*k, fy = dy/d*k; l.a.vx+=fx; l.a.vy+=fy; l.b.vx-=fx; l.b.vy-=fy; }
-    for(const n of N){ n.vx -= n.x*.0025*a; n.vy -= n.y*.0025*a; n.vx*=.82; n.vy*=.82;
+    for(const n of N){ n.vx -= n.x*.0014*a; n.vy -= n.y*.0014*a; n.vx = clamp(n.vx*.82, -40, 40); n.vy = clamp(n.vy*.82, -40, 40);
       if(n.fx!=null){ n.x=n.fx; n.y=n.fy; n.vx=n.vy=0; } else { n.x+=n.vx; n.y+=n.vy; } }
     NET.alpha *= .985; if(NET.alpha < .02 && !NET.settled){ NET.settled = true; NET.alpha = 0; sfx.settle(); savePos(); }
+  }
+  /* Spotlight labels: names fade in as you zoom, and are clearest inside a soft circle at the screen center (feathered edge).
+     Bigger strains show earlier; where two names overlap, the bigger strain's name wins. */
+  function drawLabels(L, k, tree, sel){
+    const dpr = devicePixelRatio, cx = cv.width/2, cy = cv.height/2, half = Math.min(cv.width, cv.height)/2;
+    const R0 = half*(.42 + .12*clamp(k-1, 0, 2)), feather = half*.5;
+    const smooth = (a,b,v) => { const t = clamp((v-a)/(b-a),0,1); return t*t*(3-2*t); };
+    ctx.font = `${(tree?12:11)*dpr}px ui-monospace,Menlo,Consolas,monospace`; ctx.textAlign = "center";
+    L.forEach(o => { const n = o.n;
+      if(tree || n===sel || n===NET.hover){ o.a = 1; o.pri = 1e9; return; }
+      const big = Math.min(1, n.kids/12), kOn = .95 - .55*big;                 // big strains appear at lower zoom
+      const zA = smooth(kOn - .3, kOn + .35, k);
+      const d = Math.hypot(o.x-cx, o.y-cy), sA = 1 - smooth(R0, R0+feather, d); // feathered circular mask
+      o.a = zA * sA; o.pri = n.kids*10 + o.r; });
+    L.filter(o => o.a > .03).sort((a,b) => b.pri-a.pri).reduce((placed, o) => {
+      const w = ctx.measureText(o.n.name).width + 6*dpr, h = 13*dpr, bx = o.x - w/2, by = o.y + o.r + 3*dpr;
+      const hit = placed.some(q => bx < q[0]+q[2] && bx+w > q[0] && by < q[1]+q[3] && by+h > q[1]);
+      const a = hit ? (o.pri >= 1e9 ? o.a : 0) : o.a;
+      if(a > .03){ ctx.globalAlpha = .94*a; ctx.fillStyle = INK(); ctx.fillText(o.n.name, o.x, o.y + o.r + 14*dpr); if(!hit) placed.push([bx,by,w,h]); }
+      return placed; }, []);
+    ctx.globalAlpha = 1;
   }
   function savePos(){ const pos = {}; NET.nodes.forEach(n => pos[n.key] = [Math.round(n.x),Math.round(n.y)]); p.netPos = pos; save(); }
   const W2S = (x,y) => [cv.width/2 + (x*NET.cam.k + NET.cam.x)*devicePixelRatio, cv.height/2 + (y*NET.cam.k + NET.cam.y)*devicePixelRatio];
@@ -1106,7 +1157,7 @@ function renderNetwork(body, p){
       if(hot && !low && !tree){ const t = ((NET.t*0.012) + (ax*.001)) % 1; ctx.fillStyle = INK(); ctx.beginPath(); ctx.arc(x1+(x2-x1)*t, y1+(y2-y1)*t, 2.2*dpr, 0, 7); ctx.fill(); }
     }
     // nodes
-    const trait = TRAITS[f.trait];
+    const trait = TRAITS[f.trait]; const LBL = [];
     for(const n of NET.nodes){ if(!shown(n)) continue; const [px,py] = P(n); const [x,y] = W2S(px,py), r = rad(n) * (tree?1.25:1); if(x<-80||y<-80||x>cv.width+80||y>cv.height+80) continue;
       const c = n.s ? trait.color(n.s) : "#5c6b75"; const dim = !inLine(n);
       ctx.globalAlpha = dim ? .12 : (n.ghost?.55:1);
@@ -1117,9 +1168,10 @@ function renderNetwork(body, p){
       if(n.s && n.s.source==="user"){ ctx.strokeStyle = `rgba(${rgb},.95)`; ctx.lineWidth = 2*dpr; ctx.beginPath(); ctx.arc(x,y,r+3*dpr,0,7); ctx.stroke(); }
       if(n.s && get(n.s,"user_fields.potential_crossing")){ ctx.strokeStyle = INK(); ctx.lineWidth = 1*dpr; ctx.beginPath(); ctx.arc(x,y,r+6*dpr,0,7); ctx.stroke(); }
       if(n===sel){ ctx.strokeStyle = INK(); ctx.lineWidth = 1.5*dpr; const pr = r + (8 + Math.sin(NET.t*.08)*3)*dpr; ctx.beginPath(); ctx.arc(x,y,pr,0,7); ctx.stroke(); }
-      if((f.labels || tree) && (tree || k>.7 || n.kids>2 || n===sel || n===NET.hover) && !dim){ ctx.globalAlpha = .92; ctx.fillStyle = INK(); ctx.font = `${(tree?12:11)*dpr}px ui-monospace,Menlo,Consolas,monospace`; ctx.textAlign="center"; ctx.fillText(n.name, x, y + r + 14*dpr); }
+      if((f.labels || tree || n===sel || n===NET.hover) && !dim) LBL.push({n, x, y, r});
       ctx.globalAlpha = 1;
     }
+    drawLabels(LBL, k, tree, sel);
     $("#nf-hud",w).textContent = tree ? `FAMILY TREE · ${NET.treeSet?NET.treeSet.size:0} STRAINS · ZOOM ${k.toFixed(2)}×` : `NODES ${NET.nodes.length} · LINKS ${NET.links.length} · ZOOM ${k.toFixed(2)}× · ${NET.alpha>0?"SETTLING":"STABLE"}`;
   }
   function loop(){ if(!NET) return; if(NET.alpha>0 && NET.mode==="web") step(); draw(); NET.raf = requestAnimationFrame(loop); }
@@ -1185,8 +1237,9 @@ function renderProjectSettings(body, p){
       <div class="row"><button class="btn" id="ps-exp">⇩ Export project</button></div></div>
     <div class="glass card"><div class="h-label">Danger zone</div><div class="row" style="margin-top:10px"><button class="btn danger" id="ps-del">Delete project</button></div></div></div>`);
   body.appendChild(w);
-  $("#ps-save",w).onclick = () => { p.name = $("#ps-name",w).value.trim()||p.name; p.env = $("#ps-env",w).value; p.medium = $("#ps-med",w).value; p.started = new Date($("#ps-start",w).value+"T12:00:00").toISOString(); p.includeLibrary = $("#ps-lib",w).checked;
-    if(p.netFilters) p.netFilters.src = p.includeLibrary?"all":"user"; p.updated = Date.now(); save(); sfx.ok(); toast("Saved"); render(); };
+  $("#ps-save",w).onclick = () => { const oldMed = p.medium||"soil"; p.name = $("#ps-name",w).value.trim()||p.name; p.env = $("#ps-env",w).value; p.medium = $("#ps-med",w).value; p.started = new Date($("#ps-start",w).value+"T12:00:00").toISOString(); p.includeLibrary = $("#ps-lib",w).checked;
+    if(p.netFilters) p.netFilters.src = p.includeLibrary?"all":"user"; p.updated = Date.now(); save(); sfx.ok(); toast("Saved"); render();
+    if(p.mode==="grow" && (p.medium||"soil")!==oldMed) offerMediumTimers(p); };
   $("#ps-link",w).onchange = e => { const old = p.linkedId && project(p.linkedId); if(old) old.linkedId = null;
     p.linkedId = e.target.value || null; const n = p.linkedId && project(p.linkedId); if(n){ if(n.linkedId && project(n.linkedId)) project(n.linkedId).linkedId = null; n.linkedId = p.id; }
     save(); sfx.ok(); render(); };
@@ -1217,7 +1270,7 @@ function openSettings(){
     <div class="h-label" style="margin-bottom:8px">Data</div>
     <div class="row"><button class="btn" id="st-exp">⇩ Export everything</button><button class="btn" id="st-imp">⇪ Import file</button><button class="btn" id="st-tpl">⇩ Research template (JSON)</button><button class="btn" id="st-siri">🎙 Siri / voice setup</button></div>
     <div class="tiny muted" style="margin-top:8px">All data stays on this device. Back up regularly with Export.</div>
-    <hr class="sep"><div class="row"><button class="btn danger" id="st-reset">Erase all data</button><span class="tiny muted mono">BlackBoxGrow · v0.4.0</span></div>
+    <hr class="sep"><div class="row"><button class="btn danger" id="st-reset">Erase all data</button><span class="tiny muted mono">BlackBoxGrow · v0.5.0</span></div>
     <div class="modal-actions"><button class="btn primary" data-close>Done</button></div>`, render);
   $$(".sw",m).forEach(b => b.onclick = () => { st.theme = b.dataset.t; $$(".sw",m).forEach(x=>x.classList.remove("on")); b.classList.add("on"); applySettings(); save(); sfx.ok(); });
   $("#st-hud",m).onchange = e => { st.hud = e.target.value; applySettings(); save(); };
@@ -1472,8 +1525,36 @@ const TEMPLATE = (TEMPLATE_FILE && TEMPLATE_FILE.strain_template) || {
 };
 
 /* ============================ HUB v2 (interactive holographic rings) ============================ */
+/* watering / feeding suggestions by growing medium (starting points — check the plants) */
+const MEDIUM_PLAN = {
+  soil: {water:3, feed:6, label:"Soil", note:"Soil: water about every 2–4 days, feed about every 2nd watering."},
+  coco: {water:1, feed:1, label:"Coco", note:"Coco: water daily to every 2 days, feed every watering (coco holds little water)."},
+  hydro:{water:null, feed:7, label:"Hydro", note:"Hydro / DWC: no watering timer — change the reservoir about every 7–10 days."}
+};
+const medPlan = p => MEDIUM_PLAN[(p&&p.medium)||"soil"] || MEDIUM_PLAN.soil;
+const LIFT_TIP = "Tip: the calendar is a starting point. Water when the pot feels about half its wet weight (lift test) or the top 1–2 in (3–5 cm) of soil is dry.";
+function waterHint(p, t){ // late-flower suggestion (never changes the timer by itself)
+  if(!t || t.action!=="watered" || !t.every || p.stage!=="flower") return "";
+  const sd = p.stageDates && p.stageDates.flower ? daysBetween(p.stageDates.flower, new Date()) : 0;
+  if(sd < 28) return ""; const sug = Math.max(1, t.every-1);
+  return sug < t.every ? `Late flower: plants drink more now — consider every ${sug} day${sug>1?"s":""} (✎ Edit to change).` : "";
+}
+function defaultGrowTimers(p){
+  const mp = medPlan(p), start = new Date(p.started).getTime(), out = [];
+  if(mp.water) out.push({id:uid("tm"), label:"Watered", kind:"until", action:"watered", created:p.started, date:new Date(start+mp.water*DAY).toISOString(), every:mp.water});
+  out.push({id:uid("tm"), label:p.medium==="hydro"?"Reservoir / fed":"Fed", kind:"until", action:"fed", created:p.started, date:new Date(start+mp.feed*DAY).toISOString(), every:mp.feed});
+  return out;
+}
+const WATER_COL = "#3aa8e0", FEED_COL = "#c98420", OTHER_COLS = ["#26b07a","#a964e8","#e8557a"];
+function timerColor(t, i, list){ // steady colors: watered always blue, fed always orange
+  const a = (t.action||t.label||"").toLowerCase();
+  if(a==="watered" || (!t.action && /water/.test(a))) return WATER_COL;
+  if(a==="fed" || (!t.action && /\bfe[de]/.test(a))) return FEED_COL;
+  const others = (list||[]).filter(x => { const b=(x.action||x.label||"").toLowerCase(); return !(b==="watered"||b==="fed"||(!x.action&&(/water/.test(b)||/\bfe[de]/.test(b)))); });
+  const k = Math.max(0, others.indexOf(t)); return OTHER_COLS[k % OTHER_COLS.length];
+}
 const SERIES = ["#3aa8e0","#c98420","#26b07a","#a964e8","#e8557a"]; // validated categorical order (dark surface)
-function actionColor(p, action){ const ts = (p && p.timers) || []; const i = ts.findIndex(t => t.action===action || (!t.action && (t.label||"").toLowerCase()===action)); return i<0 ? null : SERIES[i % SERIES.length]; }
+function actionColor(p, action){ const ts = (p && p.timers) || []; const i = ts.findIndex(t => t.action===action || (!t.action && (t.label||"").toLowerCase()===action)); return i<0 ? null : timerColor(ts[i], i, ts); }
 const chipStyle = c => c ? `style="border-color:${c};color:${c};box-shadow:0 0 8px ${c}40"` : "";
 function stagesFor(p){ return p.mode==="breed"?["planning","pollinating","seeding","harvested","stored"]:STAGES; }
 function renderHub(body, p){
@@ -1499,10 +1580,10 @@ function renderHub(body, p){
   const tl = $("#t-list", w);
   if(!timers.length) tl.appendChild(el(`<div class="muted small">No timers yet. Add "days since" counters (watered, fed…) or "days until" countdowns (flip, harvest…).</div>`));
   timers.forEach((t,i) => {
-    const s = timerState(t), col = s.over ? "var(--bad)" : SERIES[i % SERIES.length];
+    const s = timerState(t), col = s.over ? "var(--bad)" : timerColor(t, i, timers);
     const row = el(`<div class="timer" style="cursor:pointer"><span class="dot" style="color:${col};background:${col}"></span><div class="n" style="color:${col}">${Math.abs(s.value)}</div>
       <div style="flex:1;min-width:0"><div style="font-weight:600">${esc(t.label)}</div><div class="tiny muted mono">${s.unit.toUpperCase()}${s.text?" · "+esc(s.text):""}</div></div>
-      ${t.kind==="since"?`<button class="btn sm" data-done>✓</button>`:`<button class="btn sm" data-ics title="Add to calendar">📅</button>`}</div>`);
+      ${t.kind==="since"||t.action?`<button class="btn sm" data-done>✓</button>`:`<button class="btn sm" data-ics title="Add to calendar">📅</button>`}</div>`);
     row.onclick = ev => { if(ev.target.closest("button")) return; openTimerPop(t, i); };
     const d = $("[data-done]",row); if(d) d.onclick = () => logActions(p,[t.action||t.label.toLowerCase()],"",t);
     const ic = $("[data-ics]",row); if(ic) ic.onclick = () => exportICS(p,t);
@@ -1548,8 +1629,7 @@ function renderHub(body, p){
    <g class="holo">
      <ellipse cx="${C}" cy="${C}" rx="292" ry="292" class="holo-orbit" />
    </g>`;
-  for(let i=0;i<120;i++){ const a = i/120*Math.PI*2 - Math.PI/2, r1 = 299, r2 = i%10===0?289:294;
-    svg += `<line x1="${C+r1*Math.cos(a)}" y1="${C+r1*Math.sin(a)}" x2="${C+r2*Math.cos(a)}" y2="${C+r2*Math.sin(a)}" stroke="var(--accent)" stroke-opacity="${i%10===0?.55:.18}" stroke-width="1.2"/>`; }
+  svg += yearDialSVG(C, timers);
   // stage ring (interactive)
   const n = stages.length, gap = .025, SR = 255;
   stages.forEach((s,i) => { const a0 = i/n*Math.PI*2 - Math.PI/2 + gap, a1 = (i+1)/n*Math.PI*2 - Math.PI/2 - gap, on = i<=si;
@@ -1560,7 +1640,7 @@ function renderHub(body, p){
     svg += `<path id="hsp${i}" d="M${C+tr*Math.cos(pa0)} ${C+tr*Math.sin(pa0)} A${tr} ${tr} 0 0 ${bottom?0:1} ${C+tr*Math.cos(pa1)} ${C+tr*Math.sin(pa1)}" fill="none"/>
       <text fill="${i===si?"var(--accent2)":"var(--dim)"}" font-size="11" font-family="var(--mono)" letter-spacing="2" dominant-baseline="middle" style="pointer-events:none"><textPath href="#hsp${i}" startOffset="50%" text-anchor="middle">${s.toUpperCase()}</textPath></text></g>`; });
   // timer rings (interactive)
-  shown.forEach((t,i) => { const r = 200 - i*27, s = timerState(t), f = clamp(s.frac,0,1), col = s.over?"var(--bad)":SERIES[i % SERIES.length];
+  shown.forEach((t,i) => { const r = 200 - i*27, s = timerState(t), f = clamp(s.frac,0,1), col = s.over?"var(--bad)":timerColor(t, i, timers);
     svg += `<g class="htimer ${s.over?"over":""}" data-t="${i}">
       <circle cx="${C}" cy="${C}" r="${r}" fill="none" stroke="transparent" stroke-width="24"/>
       <circle cx="${C}" cy="${C}" r="${r}" fill="none" stroke="${col}" stroke-opacity=".22" stroke-width="12"/>
@@ -1579,17 +1659,19 @@ function renderHub(body, p){
      </svg>`;
   wrap.innerHTML = svg;
   $("#hub-meters",w).innerHTML = metersHTML(p, WI);
-  $("#hub-legend",w).innerHTML = shown.length ? shown.map((t,i)=>{ const s = timerState(t), col = s.over?"var(--bad)":SERIES[i%SERIES.length]; return `<span class="lg"><span class="dot" style="color:${col};background:${col}"></span>${esc(t.label)}</span>`; }).join("") + (timers.length>5?`<span class="tiny muted">+${timers.length-5} more in list</span>`:"") : `<span class="tiny muted">Add a timer to see rings</span>`;
+  $("#hub-legend",w).innerHTML = shown.length ? shown.map((t,i)=>{ const s = timerState(t), col = s.over?"var(--bad)":timerColor(t, i, timers); return `<span class="lg"><span class="dot" style="color:${col};background:${col}"></span>${esc(t.label)}</span>`; }).join("") + (timers.length>5?`<span class="tiny muted">+${timers.length-5} more in list</span>`:"") : `<span class="tiny muted">Add a timer to see rings</span>`;
 
   // ----- interactions
   const pop = (html, cls) => { const old = $(".hub-pop", core); old && old.remove(); const d = el(`<div class="glass bracket hub-pop ${cls||""}">${html}</div>`); core.appendChild(d); sfx.open(); return d; };
   function openTimerPop(t, i){
-    const s = timerState(t), col = s.over?"var(--bad)":SERIES[i % SERIES.length];
+    const s = timerState(t), col = s.over?"var(--bad)":timerColor(t, i, timers);
     const d = pop(`<div class="spread"><div class="h-label" style="color:${col}">● ${t.kind==="since"?"Days since":"Countdown"}</div><button class="icon-btn" data-x style="width:28px;height:28px;font-size:12px">✕</button></div>
       <div style="font-size:20px;font-weight:600;margin-top:4px">${esc(t.label)}</div>
       <div class="mono" style="font-size:34px;color:${col};line-height:1.2">${Math.abs(s.value)}<span class="small muted"> ${s.unit}</span></div>
       <div class="tiny muted">${t.kind==="since" ? (t.every?`Target: every ${t.every} days`:"No target set") : esc(fmtDate(t.date))}</div>
       ${s.over?`<div class="tiny" style="color:var(--bad);margin-top:4px">${t.kind==="since"?`Overdue — no “${esc(t.action||t.label)}” logged in ${s.value} days (target ${t.every}).`:`${Math.abs(s.value)} days past the target date.${t.action||t.every?" Logging “"+esc(t.action||t.label)+"” rolls it forward.":""}`}</div>`:""}
+      ${waterHint(p,t)?`<div class="tiny" style="color:var(--warn);margin-top:4px">${esc(waterHint(p,t))}</div>`:""}
+      ${t.action==="watered"?`<div class="tiny muted" style="margin-top:4px">${esc(LIFT_TIP)}</div>`:""}
       ${!t.action?`<div class="tiny muted" style="margin-top:4px">Not linked to an action — ✎ Edit and pick one so logging resets it.</div>`:""}
       <div class="row" style="margin-top:12px">${t.kind==="since"||t.action||t.every?`<button class="btn primary" data-done>✓ Done now</button>`:""}${t.kind==="until"?`<button class="btn" data-ics>📅 Add to calendar</button>`:""}<button class="btn ghost" data-edit>✎ Edit</button></div>`);
     $("[data-x]",d).onclick = () => d.remove();
@@ -1644,8 +1726,10 @@ function renderHub(body, p){
     <b class="accent">Center</b> — day of the project + current stage. <b>Tap it</b> to quick-log what you did (watered, fed…).<br>
     <b class="accent">Outer ring</b> — stages. <b>Tap a stage</b> to move the project to it.<br>
     <b class="accent">Colored rings</b> — your timers, filling as days pass. <b>Tap a ring</b> for details and <b>✓ Done</b>. <span style="color:var(--bad)">Red pulsing</span> = overdue.<br>
-    <b>Days since</b> timers count up and reset when you log their action. <b>Countdowns</b> count down to a date (📅 adds it to your calendar).<br>
-    <b class="accent">Week shape</b> — the 7-sided shape behind the day number. Sunday is the top-right piece; each day of the week lights one more piece.<br>
+    <b>Days since</b> timers count up and reset when you log their action. <b>Countdowns</b> count down to a date (📅 adds it to your calendar). Watered and Fed are countdowns: logging them sets the next one "every" days ahead. Watered is always blue, Fed always orange.<br>
+    <b class="accent">Week shape</b> — the 7-sided shape behind the day number. Sunday is the top piece (12 o'clock), going clockwise; each day lights one more piece and today glows brightest.<br>
+    <b class="accent">Year dial</b> — the outer ring of ticks. The 12 long ticks are months (January at the top); the current month pulses and past months stay lit. The short ticks after each month are ≈3 days each and fill in as the month goes on.
+    Your next <span style="color:#3aa8e0">watering</span> / <span style="color:#c98420">feeding</span> glows on its tick, the one after that glows dimmer; <span style="color:var(--bad)">red pulsing</span> = overdue.<br>
     <b class="accent">Meters</b> (under the hub) — <b>Grow weeks</b> fills slowly across the whole planned grow; <b>Stage</b> shows each stage as a block, filling day by day. Tap either for details.<br>
     <b class="accent">Pillars</b> — Climate, Feeding and Care scores from your diary and timers.<br>
     <b class="accent">Side panels</b> — your timers list, what's next, and live mini-charts from your diary.</div>
@@ -1674,7 +1758,7 @@ function strainVisible(s, f){
   if(f.pcOnly && !get(s,"user_fields.potential_crossing")) return false;
   if(!f.dom[dominance(s)||"none"]) return false;
   if(!f.chemo[get(s,"chemotype.type")||"none"]) return false;
-  if(!f.trig[get(s,"growth.flowering_trigger")||"none"]) return false;
+  const trg = get(s,"growth.flowering_trigger"); if(!f.trig[trg==="fast_version"?"photoperiod":(trg||"none")]) return false; // fast versions are quick photoperiods
   if(f.thcMin>0){ const t = get(s,"chemotype.thc_pct")||{}; const v = t.avg??t.max??t.min; if(v==null || v < f.thcMin) return false; }
   return true;
 }
@@ -1737,7 +1821,7 @@ function lineChart(host, {series, xLabel, yLabel, xFmt=v=>v, yFmt=v=>v, height=3
 
 /* ============================ GRAPHS TAB ============================ */
 const GRAPHS = [
-  ["radar","Trait radar","strain"],["triangle","Triangle","strain"],["scatter","Scatter","strain"],["map","Origin map","strain"],["terps","Terpene wheel","strain"],["terrain","Particle terrain","strain"],
+  ["radar","Trait radar","strain"],["triangle","Triangle","strain"],["scatter","Scatter","strain"],["map","Origin map","strain"],["terps","Terpene wheel","strain"],["aroma","Aroma wheel","strain"],["effects","Effects wheel","strain"],["difficulty","Difficulty","strain"],["terrain","Particle terrain","strain"],
   ["growth","Growth curve","grow"],["feed","Feed & water","grow"],["climate","Climate","grow"],["timeline","Timeline","grow"],["compare","Grow vs grow","grow"]
 ];
 let GRAPH_RAF = null;
@@ -1758,7 +1842,7 @@ function renderGraphs(body, p){
     const strains = S.strains.filter(s => strainVisible(s,f));
     const head = (title, sub) => stage.appendChild(el(`<div class="spread" style="margin-bottom:10px"><div><div class="h-label">${GRAPHS.find(g=>g[0]===k)[2]==="strain"?"Strain graph":"Grow graph"}</div><h3 style="margin-top:3px">${title}</h3>${sub?`<div class="tiny muted" style="margin-top:3px">${sub}</div>`:""}</div>
       ${GRAPHS.find(g=>g[0]===k)[2]==="strain"?`<div class="tiny muted mono" style="text-align:right">${strains.length} STRAINS SHOWN<br>filters from the Network tab apply</div>`:""}</div>`));
-    ({radar:gRadar, triangle:gTriangle, scatter:gScatter, map:gMap, terps:gTerps, terrain:gTerrain, growth:gGrowth, feed:gFeed, climate:gClimate, timeline:gTimeline, compare:gCompare}[k])(stage, p, strains, head);
+    ({radar:gRadar, triangle:gTriangle, scatter:gScatter, map:gMap, terps:gTerps, aroma:gAroma, effects:gEffects, difficulty:gDifficulty, terrain:gTerrain, growth:gGrowth, feed:gFeed, climate:gClimate, timeline:gTimeline, compare:gCompare}[k])(stage, p, strains, head);
   }
   draw();
 }
@@ -1907,6 +1991,67 @@ function gTerps(host, p, strains, head){
   g += `<text x="${C}" y="${C-6}" text-anchor="middle" class="g-axl" style="font-size:13px">${one?esc(sName(one)):withT.length+" STRAINS"}</text><text x="${C}" y="${C+16}" text-anchor="middle" class="g-ax">TERPENE MIX</text></svg>`;
   const plot = el(`<div class="g-plot">${legendHTML(items.map(([n],i)=>[n.charAt(0).toUpperCase()+n.slice(1)+" "+Math.round(items[i][1]/total*100)+"%", n==="other"?"#5c6b75":SERIES[i]]))}${g}</div>`);
   host.appendChild(plot); dotTips(plot);
+}
+
+/* ---------- 5b. Aroma / effects wheels (same look as the terpene wheel) ---------- */
+function listWheel(host, p, strains, head, o){
+  head(o.title, o.sub);
+  const listOf = s => (o.get(s)||[]).map(x => String(x||"").trim().toLowerCase()).filter(Boolean);
+  const withT = strains.filter(s => listOf(s).length);
+  const ctl = el(`<div class="row" style="margin-bottom:10px"><select style="width:auto"><option value="">All shown strains (${withT.length})</option>${withT.map(s=>`<option value="${s.id}" ${p[o.selKey]===s.id?"selected":""}>${esc(sName(s))}</option>`).join("")}</select></div>`);
+  host.appendChild(ctl); $("select",ctl).onchange = e => { p[o.selKey] = e.target.value||null; save(); host.innerHTML=""; listWheel(host,p,strains,head,o); };
+  if(!withT.length) return noData(host, o.empty);
+  const one = p[o.selKey] && strainById(p[o.selKey]);
+  const tally = new Map(), count = new Map();
+  (one ? [one] : withT).forEach(s => listOf(s).forEach((k,i) => { tally.set(k,(tally.get(k)||0) + (i===0?3:i===1?2:1)); count.set(k,(count.get(k)||0)+1); }));
+  const all = [...tally.entries()].sort((a,b)=>b[1]-a[1]);
+  let items = all.slice();
+  if(items.length>6){ const other = items.slice(5).reduce((a,b)=>a+b[1],0); items = items.slice(0,5).concat([["other",other]]); }
+  const total = items.reduce((a,b)=>a+b[1],0), W = 460, C = W/2, R1 = 190, R0 = 110, cap = t => t.charAt(0).toUpperCase()+t.slice(1);
+  const colOf = (n,i) => n==="other" ? "#5c6b75" : SERIES[i % SERIES.length];
+  let a = -Math.PI/2, g = `<svg viewBox="0 0 ${W} ${W}" class="g-svg" style="max-width:460px;margin:0 auto;display:block">`;
+  items.forEach(([name,v],i) => { const da = v/total*Math.PI*2, a0 = a + .012, a1 = a + Math.max(.02, da - .012); a += da; const col = colOf(name,i);
+    const L = a1-a0 > Math.PI ? 1 : 0, p0 = [C+R1*Math.cos(a0),C+R1*Math.sin(a0)], p1 = [C+R1*Math.cos(a1),C+R1*Math.sin(a1)], q1 = [C+R0*Math.cos(a1),C+R0*Math.sin(a1)], q0 = [C+R0*Math.cos(a0),C+R0*Math.sin(a0)];
+    const tip = one ? `${cap(name)} — #${all.findIndex(x=>x[0]===name)+1} for this strain` : name==="other" ? `Other — ${Math.round(v/total*100)}%` : `${cap(name)} — ${Math.round(v/total*100)}% · listed by ${count.get(name)} strains`;
+    g += `<path d="M${p0} A${R1} ${R1} 0 ${L} 1 ${p1} L${q1} A${R0} ${R0} 0 ${L} 0 ${q0}Z" fill="${col}" fill-opacity=".85" class="g-dot" data-tip="${esc(tip)}" style="filter:drop-shadow(0 0 6px ${col})"/>`; });
+  g += `<text x="${C}" y="${C-6}" text-anchor="middle" class="g-axl" style="font-size:13px">${one?esc(sName(one)):withT.length+" STRAINS"}</text><text x="${C}" y="${C+16}" text-anchor="middle" class="g-ax">${o.center}</text></svg>`;
+  // ranked list underneath (top 10)
+  const top = all.slice(0,10), mx = top.length ? top[0][1] : 1;
+  const bars = `<div class="list" style="margin-top:14px;gap:6px">${top.map(([n,v],i)=>`<div class="spread tiny mono"><span>${i+1}. ${esc(cap(n))}</span><span class="muted">${one?"":count.get(n)+" strains"}</span></div><div class="bar" style="height:6px"><i style="width:${(v/mx*100).toFixed(1)}%;background:${i<5?colOf(n,i):"var(--accent)"};box-shadow:none"></i></div>`).join("")}</div>`;
+  const plot = el(`<div class="g-plot">${legendHTML(items.map(([n,v],i)=>[cap(n)+" "+Math.round(v/total*100)+"%", colOf(n,i)]))}${g}${bars}</div>`);
+  host.appendChild(plot); dotTips(plot);
+  host.appendChild(el(`<div class="tiny muted" style="margin-top:8px">${one?"One strain: its list in order — the first one listed is the strongest.":"All strains: weighted by order in each strain's list (1st = 3, 2nd = 2, others = 1)."} ${o.note||""}</div>`));
+}
+function gAroma(host, p, strains, head){
+  listWheel(host, p, strains, head, {title:"Aroma wheel", sub:"Which smells dominate — from each strain's aroma (or flavor, when no aroma is listed).", selKey:"aromaSel", center:"AROMA MIX",
+    get: s => (get(s,"terpenes.aroma")||[]).length ? get(s,"terpenes.aroma") : get(s,"terpenes.flavor"),
+    empty:"No strains have aroma or flavor data yet. Add it in a strain's editor, or import strains researched by your AI."});
+}
+function gEffects(host, p, strains, head){
+  listWheel(host, p, strains, head, {title:"Effects wheel", sub:"Reported effects (street profile — what people say they feel, not lab data).", selKey:"effSel", center:"EFFECTS MIX",
+    get: s => get(s,"street_profile.reported_effects"),
+    empty:"No strains have reported effects yet. Add them in a strain's editor, or import strains researched by your AI.",
+    note:"Effects are user-reported and vary person to person."});
+}
+/* ---------- 5c. Difficulty ---------- */
+function gDifficulty(host, p, strains, head){
+  head("Difficulty", "How hard each strain is to grow (1 = easy, 5 = expert). Tap a bar to see the strains.");
+  const lab = ["","Easy","Fairly easy","Moderate","Hard","Expert"], cols = ["","#26b07a","#7cc96a","#e0b83a","#e8862f","#e8557a"];
+  const by = [1,2,3,4,5].map(v => strains.filter(s => Math.round(get(s,"growth.difficulty_1to5")||0)===v));
+  const rated = by.reduce((a,b)=>a+b.length,0), none = strains.length - rated;
+  if(!rated){ noData(host, `None of the ${strains.length} shown strains has a difficulty rating yet. Set "Difficulty 1–5" in a strain's editor, or research strains with the AI template (difficulty is one of its fields) — the chart fills in as ratings come in.`); return; }
+  const W = 620, H = 300, mx = Math.max(...by.map(b=>b.length)), bw = 84, gap = (W-60-5*bw)/4;
+  let g = `<svg viewBox="0 0 ${W} ${H+40}" class="g-svg" style="max-width:640px;margin:0 auto;display:block">`;
+  by.forEach((list,i) => { const v = i+1, h = list.length/mx*(H-40), x = 30 + i*(bw+gap), y = H - h;
+    g += `<rect x="${x}" y="${y}" width="${bw}" height="${Math.max(2,h)}" rx="4" fill="${cols[v]}" fill-opacity=".85" class="g-dot" data-d="${v}" data-tip="${esc(lab[v])} — ${list.length} strain${list.length===1?"":"s"}" style="filter:drop-shadow(0 0 6px ${cols[v]});cursor:pointer"/>
+      <text x="${x+bw/2}" y="${y-8}" text-anchor="middle" class="g-axl">${list.length}</text>
+      <text x="${x+bw/2}" y="${H+18}" text-anchor="middle" class="g-ax">${v} · ${lab[v].toUpperCase()}</text>`; });
+  g += `<line x1="20" x2="${W-20}" y1="${H}" y2="${H}" stroke="var(--gridline)"/></svg>`;
+  const plot = el(`<div class="g-plot">${g}<div class="list" id="gd-list" style="margin-top:10px"></div></div>`);
+  host.appendChild(plot); dotTips(plot);
+  $$("[data-d]",plot).forEach(r => r.onclick = () => { const list = by[+r.dataset.d-1];
+    $("#gd-list",plot).innerHTML = `<div class="h-label">${esc(lab[+r.dataset.d])} · ${list.length}</div>` + list.slice(0,60).map(s=>`<div class="tiny mono">${esc(sName(s))}</div>`).join("") + (list.length>60?`<div class="tiny muted">+${list.length-60} more</div>`:""); });
+  host.appendChild(el(`<div class="tiny muted" style="margin-top:8px">${rated} of ${strains.length} shown strains rated${none?` · ${none} without a rating`:""}.</div>`));
 }
 
 /* ---------- 6. Particle terrain ---------- */
@@ -2245,9 +2390,38 @@ function warpInfo(p){
     plan, stageDay
   };
 }
+/* Outer year dial: 12 long ticks = months (January at 12 o'clock), 9 short ticks after each month ≈ 3 days each.
+   The next watering / feeding glows on its tick (blue / orange), the one after that glows dimmer; overdue = red pulse. */
+function dialTick(d){ d = new Date(d); const m = d.getMonth(), dim = new Date(d.getFullYear(), m+1, 0).getDate();
+  return m*10 + clamp(1 + Math.floor((d.getDate()-1)*9/dim), 1, 9); }
+function yearDialSVG(C, timers){
+  const now = new Date(), curM = now.getMonth(), today = dialTick(now), r1 = 299;
+  const ang = i => i/120*Math.PI*2 - Math.PI/2;
+  const line = (i, rIn, rOut, attrs, off) => { const a = ang(i), ox = off ? -Math.sin(a)*off : 0, oy = off ? Math.cos(a)*off : 0;
+    return `<line x1="${(C+rOut*Math.cos(a)+ox).toFixed(1)}" y1="${(C+rOut*Math.sin(a)+oy).toFixed(1)}" x2="${(C+rIn*Math.cos(a)+ox).toFixed(1)}" y2="${(C+rIn*Math.sin(a)+oy).toFixed(1)}" ${attrs}/>`; };
+  // schedule glows
+  const marks = new Map(); // tick -> [{col, level, over}]
+  (timers||[]).forEach(t => { if(t.kind!=="until" || !(t.action==="watered"||t.action==="fed")) return;
+    const col = t.action==="watered" ? WATER_COL : FEED_COL, due = new Date(t.date), over = due < new Date(now.toDateString());
+    const nextT = dialTick(due), after = t.every ? dialTick(new Date(due.getTime() + t.every*DAY)) : null;
+    const add = (k, level) => { const arr = marks.get(k) || []; const same = arr.find(x=>x.col===col); if(same){ same.level = Math.min(same.level, level); same.over = same.over||(level===1&&over); } else arr.push({col, level, over: level===1 && over}); marks.set(k, arr); };
+    add(nextT, 1); if(after!=null && after!==nextT) add(after, 2); });
+  let g = `<g class="ydial" style="pointer-events:none">`;
+  for(let i=0;i<120;i++){
+    const mon = i%10===0, m = Math.floor(i/10);
+    if(mon){ const cls = m===curM ? "yt-mon cur" : m<curM ? "yt-mon past" : "yt-mon";
+      g += line(i, 287, r1, `class="${cls}" stroke-width="${m===curM?3:1.8}" stroke-linecap="round"${m===curM?' filter="url(#hglow)"':""}`); continue; }
+    const lit = m===curM && i<=today;
+    g += line(i, 293, r1, `class="yt ${lit?"lit":""} ${i===today?"now":""}" stroke-width="1.3"`);
+  }
+  marks.forEach((arr, k) => { const two = arr.length > 1;
+    arr.forEach((x, j) => { const off = two ? (j?2.2:-2.2) : 0, col = x.over ? "var(--bad)" : x.col;
+      g += line(k, 284, r1+3, `class="yglow ${x.level===1?"next":"after"} ${x.over?"over":""}" stroke="${col}" stroke-width="${two?3:4}" stroke-linecap="round"${x.level===1?' filter="url(#hglow)"':""}`, off); }); });
+  return g + `</g>`;
+}
 function heptaSVG(C, R, w){
-  // 7 wedges from the center to the vertices; vertex 0 at the top, Sunday = first wedge going clockwise
-  const V = i => { const a = -Math.PI/2 + i*2*Math.PI/7; return [C + R*Math.cos(a), C + R*Math.sin(a)]; };
+  // 7 wedges from the center to the vertices; Sunday's wedge is centered at the top (12 o'clock), going clockwise
+  const V = i => { const a = -Math.PI/2 - Math.PI/7 + i*2*Math.PI/7; return [C + R*Math.cos(a), C + R*Math.sin(a)]; };
   let s = `<g class="hepta" style="pointer-events:none">`;
   for(let i=0;i<7;i++){ const [x0,y0] = V(i), [x1,y1] = V(i+1), lit = i < w.cur, today = i === w.cur-1;
     s += `<path d="M${C} ${C} L${x0.toFixed(1)} ${y0.toFixed(1)} L${x1.toFixed(1)} ${y1.toFixed(1)} Z" class="hw ${today?"today":lit?"lit":""}"/>`; }
@@ -2268,7 +2442,7 @@ function metersHTML(p, WI){
 function pillarScores(p){
   const since = Date.now() - 14*DAY, ents = (p.entries||[]).filter(e => new Date(e.date).getTime() >= since);
   const score = keys => { let n=0, ok=0; const bad = []; ents.forEach(e => keys.forEach(k => { const r = targetFor(p,k,e.stage); if(r && e[k]!=null){ n++; if(e[k]>=r[0] && e[k]<=r[1]) ok++; else bad.push(`${fmtDate(e.date)}: ${k==="temp"?"temp "+cTo(e[k])+uTemp():k==="rh"?"RH "+e[k]+"%":k.toUpperCase()+" "+e[k]} (target ${rangeText(k,r)})`); } })); return {pct: n?Math.round(ok/n*100):null, n, bad}; };
-  const ts = (p.timers||[]).filter(t => t.kind==="since" && t.every);
+  const ts = (p.timers||[]).filter(t => t.every && (t.kind==="since" || t.action));
   const late = ts.filter(t => timerState(t).over);
   return {
     climate: Object.assign(score(["temp","rh"]), {label:"Climate", hint:"Temperature & humidity readings inside the stage targets (last 14 days)"}),

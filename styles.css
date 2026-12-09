@@ -54,8 +54,8 @@ button,input,select,textarea{font:inherit;color:inherit}
 
 #topbar{position:fixed;top:calc(8px + var(--safe-top));left:8px;right:8px;z-index:20;height:52px;display:flex;align-items:center;gap:12px;padding:0 10px}
 .brand{display:flex;align-items:center;gap:10px;background:none;border:0;cursor:pointer;padding:6px}
-.brand-mark{width:22px;height:22px;border:2px solid var(--accent);border-radius:5px;position:relative;box-shadow:0 0 12px rgba(var(--accent-rgb),.6)}
-.brand-mark::after{content:"";position:absolute;inset:4px;background:var(--accent);border-radius:2px;opacity:.85}
+.brand-mark{width:auto;height:28px;display:block;filter:drop-shadow(0 0 6px rgba(var(--accent-rgb),.35))}
+
 .brand-text{font-family:var(--mono);font-size:13px;letter-spacing:.22em;color:var(--text)}
 .brand-text b{color:var(--accent);font-weight:600;text-shadow:0 0 10px rgba(var(--accent-rgb),.6)}
 #crumb{flex:1;color:var(--dim);font-size:11px;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -333,8 +333,8 @@ table.score input{width:58px;padding:6px}
 .data-meter b{position:relative;width:100%;text-align:center;font:500 10px var(--mono);color:var(--text)}
 /* weekday heptagon (behind the day number) */
 .hw{fill:var(--accent);fill-opacity:0;stroke:var(--accent);stroke-opacity:.18;stroke-width:1}
-.hw.lit{fill-opacity:.2}
-.hw.today{fill-opacity:.36;filter:drop-shadow(0 0 6px var(--accent))}
+.hw.lit{fill-opacity:.34}
+.hw.today{fill-opacity:.55;filter:drop-shadow(0 0 6px var(--accent))}
 .hw-edge{fill:none;stroke:var(--accent);stroke-opacity:.45;stroke-width:1.4}
 /* hub meters */
 .hub-meters{display:flex;flex-direction:column;gap:10px;margin:6px 4px 4px}
@@ -357,3 +357,16 @@ table.score input{width:58px;padding:6px}
 .m-seg.cur>span{color:var(--accent2)}
 .m-stages{padding-bottom:14px}
 .low-power .m-track>b{transition:none}
+
+/* v0.5.0 year dial */
+.ydial .yt{stroke:var(--accent);stroke-opacity:.16}
+.ydial .yt.lit{stroke-opacity:.6}
+.ydial .yt.now{stroke-opacity:.95}
+.ydial .yt-mon{stroke:var(--accent);stroke-opacity:.28}
+.ydial .yt-mon.past{stroke-opacity:.6}
+.ydial .yt-mon.cur{stroke-opacity:1;animation:ypulse 2.4s ease-in-out infinite}
+.ydial .yglow.after{stroke-opacity:.42}
+.ydial .yglow.next{animation:ypulse 2.4s ease-in-out infinite}
+.ydial .yglow.over{animation:ypulse .9s ease-in-out infinite}
+@keyframes ypulse{0%,100%{opacity:1}50%{opacity:.45}}
+.low-power .ydial .yt-mon.cur,.low-power .ydial .yglow{animation:none}

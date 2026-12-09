@@ -1,6 +1,6 @@
 ==============================================================
   BLACKBOXGROW  —  Breeding & Grow Diary
-  version 0.4.0  (formerly BlackBoxGreens)
+  version 0.5.0  (formerly BlackBoxGreens)
 ==============================================================
 
 BlackBoxGrow keeps track of cannabis / plant grows and breeding
@@ -95,8 +95,9 @@ between devices, use Export / Import (section 8).
   OUTER RING ..... the stages (seedling > veg > flower > dry >
                    cure > done). TAP A STAGE to move the project
                    to it (you'll be asked to confirm).
-  COLORED RINGS .. your timers (up to 5 shown; each has its own
-                   color, listed under the rings). They fill as
+  COLORED RINGS .. your timers (up to 5 shown, listed under the
+                   rings). Watered is always blue, Fed always
+                   orange; other timers get their own colors. They fill as
                    days pass. TAP A RING for details + ✓ Done.
                    RED PULSING = overdue.
 
@@ -114,10 +115,39 @@ between devices, use Export / Import (section 8).
      "Watering" with no link still matches "fed" / "watered". Tap a
      red ring to see why it's overdue.
 
+  WATERED & FED are countdowns ("days until"). New grow projects
+  set them from your growing medium:
+     Soil ... water every 3 days (2–4), feed every 6 (about every
+              2nd watering)
+     Coco ... water every day (1–2), feed every watering
+     Hydro .. no watering timer; "Reservoir / fed" every 7 days
+  Logging "watered" / "fed" (or ✓) sets the next one that many days
+  ahead. Change the numbers any time (tap the timer > ✎ Edit). If
+  you change the medium in the PROJECT tab, the app offers to update
+  them — nothing changes unless you tap Update. In late flower it
+  suggests watering a day sooner. Calendar days are a starting
+  point: water when the pot feels about half its wet weight (lift
+  test) or the top 1–2 in of soil is dry.
+  Everything else (transplanted, burped jars, pH checked,
+  defoliated, trained, topped, flushed…) stays "days since". You can
+  still pick either type when adding a timer.
+
   WEEK SHAPE — the 7-sided shape behind the day number
-   • One piece per day of the calendar week. Sunday is the first
-     piece (top, going clockwise); each day lights one more piece,
-     today's piece glows. It resets every Sunday.
+   • One piece per day of the calendar week. Sunday is the top piece
+     (12 o'clock), going clockwise; each day lights one more piece,
+     past days stay lit and today's piece glows brightest. It resets
+     every Sunday.
+
+  YEAR DIAL — the ring of ticks around the outside
+   • The 12 long ticks are MONTHS, January at the top. The current
+     month glows and pulses; past months stay lit.
+   • The 9 short ticks after each month are about 3 days each and
+     light up as the month goes on.
+   • Your next WATERING glows BLUE on its tick and your next FEEDING
+     glows ORANGE; the one after that glows dimmer in the same
+     color (e.g. every 3 days: bright on day 3, dim on day 6). Both
+     on the same tick = half blue, half orange. RED PULSING =
+     overdue.
 
   METERS (under the hub) — grow progress that fills slowly
    • GROW WEEKS: a bar across the whole planned grow, one tick per
@@ -133,7 +163,8 @@ between devices, use Export / Import (section 8).
   PILLARS — three scores in the left panel (tap for what's off):
    • Climate: temperature & humidity readings in range (last 14 days)
    • Feeding: pH & EC readings in range (last 14 days)
-   • Care:    "days since" timers that are on schedule right now
+   • Care:    schedules (watered, fed, "days since" targets) that
+              are on time right now
    Green ≥ 80% · orange 50–79% · red < 50%.
 
   SIDE PANELS
@@ -162,6 +193,12 @@ between devices, use Export / Import (section 8).
                         parent -> child lines.
    • Terpene wheel .... which terpenes dominate — all strains, or
                         one strain.
+   • Aroma wheel ...... which smells dominate (aroma, or flavor
+                        when no aroma is listed) + top-10 list.
+   • Effects wheel .... reported effects, same style + top-10 list.
+   • Difficulty ....... how many strains are easy → expert. Tap a bar
+                        to list them. Few library strains are rated
+                        yet — it fills in as you or your AI rate them.
    • Particle terrain . 3D landscape of where strains cluster for
                         two traits you choose. Drag to rotate.
   Note: the starter library mostly has lineage, species mix and
@@ -255,9 +292,12 @@ between devices, use Export / Import (section 8).
   RUDERALIS is not a strain — it's the wild type that autoflowering
   genetics come from, so it's a CATEGORY (like indica/sativa), not a
   library entry. Autoflowers just say so in their lineage notes.
-  NETWORK > Color by "Flowering" colors every strain as Photoperiod /
-  Autoflower / Fast version, with a key; the Flowering toggles in the
-  filters show or hide each group.
+  NETWORK > Color by "Flowering" colors every strain as Photoperiod
+  or Autoflower, with a key; the Flowering toggles (Photo / Auto /
+  Unknown) show or hide each group. "Fast version" strains count as
+  Photo — they're quick photoperiods. Ruderalis isn't in the Street
+  type filter (autos are under Flowering); mostly-ruderalis strains
+  are sorted as indica / sativa / hybrid by the rest of their mix.
 
   SORTING STRAINS: the Strains list has a sort menu — Name, Most data,
   Best confidence, THC, CBD, Fastest flowering, Recently updated. The
@@ -300,8 +340,12 @@ between devices, use Export / Import (section 8).
   CUSTOMIZING
   • COLOR BY: species mix, chemotype, THC, origin (by world region,
     with a key), flowering type,
-    mold resistance, generation.  SIZE BY: offspring, stability,
-    or uniform.
+    mold resistance, generation.  SIZE BY: offspring, flowering
+    weeks (bigger = longer flowering), stability, or uniform.
+  • NAMES fade in as you zoom and are clearest in a soft circle in
+    the middle of the screen (they fade toward the edges), so you
+    never get a wall of text. Bigger strains show their names
+    first; where two names would overlap, the bigger strain wins.
   • Toggles (street type, chemotype, flowering, min THC, mine /
     library, potential crossing only) filter the web live.
   • Drag a dot to move and pin it. Double-click to unpin.
@@ -450,6 +494,22 @@ between devices, use Export / Import (section 8).
            IBL profiles.
 ==============================================================
 
+
+--------------------------------------------------------------
+ WHAT'S NEW IN 0.5.0
+--------------------------------------------------------------
+  • New logo: a black box with a sprout growing out the top.
+  • Hub: Sunday sits at the top of the week shape; past days are
+    brighter. The outer ring is now a YEAR DIAL (months + ~3-day
+    ticks) that shows your next watering (blue) and feeding
+    (orange), the one after dimmer, overdue in red.
+  • Watered / Fed are countdowns set from your growing medium.
+    Steady colors: watered always blue, fed always orange.
+  • Network: bigger size differences, more spread out, names fade
+    in as you zoom and are clearest in the middle of the screen
+    (soft spotlight). New "Size by: Flowering weeks" (bigger =
+    longer). Ruderalis left Street type; Fast left Flowering.
+  • Graphs: Aroma wheel, Effects wheel, Difficulty.
 
 --------------------------------------------------------------
  WHAT'S NEW IN 0.4.0
