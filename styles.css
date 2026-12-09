@@ -371,3 +371,8 @@ table.score input{width:58px;padding:6px}
 @keyframes ypulse{0%,100%{opacity:1}50%{opacity:.45}}
 .low-power .ydial .yt-mon.cur,.low-power .ydial .yglow{animation:none}
 @media (max-width:900px){ .page{width:auto} }
+/* strain info panel open: slide the zoom/web/tree controls and status line left so the panel doesn't cover them */
+.net-tools,.net-hud{transition:right .25s ease}
+@media (min-width:821px){
+  .net-stage:has(.net-info) .net-tools,.net-stage:has(.net-info) .net-hud{right:calc(min(300px, 100% - 24px) + 24px)}
+}
