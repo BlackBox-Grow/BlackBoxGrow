@@ -1,0 +1,2 @@
+/* Predictor backtest on library parent/child sets (tools/backtest.js) */
+window.BBG_BACKTEST = {"date":"2026-12-09","tested":305,"chemotype":{"n":305,"mostLikelyRight":"96%","childTypeGiven5pctPlus":"97%"},"autoflower":{"n":305,"right":"98%"},"flowering":{"n":185,"inside80pctRange":"80%","avgMissWeeks":1.22},"thc":{"n":272,"inside80pctRange":"78%","avgMissPct":2.59},"byGrade":{"A":{"crosses":211,"flowering":"78% of 161","thc":"79% of 189"},"B":{"crosses":86,"flowering":"92% of 24","thc":"75% of 77"},"C":{"crosses":8,"flowering":"— of 0","thc":"100% of 6"}}};

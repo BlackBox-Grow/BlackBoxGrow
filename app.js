@@ -206,7 +206,7 @@ function renderHome(v){
 
 /* ============================ PROJECT ============================ */
 function tabsFor(p){
-  const t = [["hub","Hub"],["graphs","Graphs"],["network","Network"],["strains","Strains"]];
+  const t = [["hub","Hub"],["graphs","Graphs"],["network","Network"],["strains","Strains"],["predict","Potential ×"]];
   if(p.mode==="grow") t.push(["diary","Diary"],["cure","Dry/Cure"],["pheno","Pheno"],["vault","Vault"]); else t.push(["crosses","Crosses"],["pheno","Pheno"],["vault","Vault"],["diary","Log"]);
   t.push(["settings","Project"]); return t;
 }
@@ -223,7 +223,7 @@ function renderProject(v, p, tab){
   v.appendChild(pg);
   const body = $("#tabbody", pg);
   stopNet();
-  ({hub:renderHub, graphs:renderGraphs, network:renderNetwork, strains:renderStrains, diary:renderDiary, crosses:renderCrosses, cure:renderCure, pheno:renderPheno, vault:renderVault, settings:renderProjectSettings}[tab]||renderHub)(body, p);
+  ({hub:renderHub, graphs:renderGraphs, network:renderNetwork, strains:renderStrains, diary:renderDiary, crosses:renderCrosses, cure:renderCure, pheno:renderPheno, vault:renderVault, predict:renderPredict, settings:renderProjectSettings}[tab]||renderHub)(body, p);
 }
 
 /* ---------- New project wizard ---------- */
@@ -624,9 +624,9 @@ const GENS = ["F1","F2","F3","F4","F5","F6+","BX1","BX2","BX3","S1","S2","IBL","
 function renderCrosses(body, p){
   const w = el(`<div><div class="spread" style="margin-bottom:10px"><div class="small muted">Record each pollination. Save the result as a new strain and it joins the network web with its parents.</div>
     <button class="btn primary" id="c-add">＋ Cross</button></div><div class="list" id="c-list"></div>
-    <div class="glass card small muted" style="margin-top:12px">🧪 <b class="accent">Coming in Phase 3:</b> Potential Crossing screen — drag strains into (A) × (B) slots and get the top 6 predicted phenotypes, goals, Goal Match % and IBL profiles.</div></div>`);
+    <div class="glass card small muted" style="margin-top:12px">🧪 Planning a cross? <b class="accent">Potential ×</b> predicts what the seeds will likely grow into — <button class="btn sm" id="c-px">Open Potential ×</button></div></div>`);
   body.appendChild(w);
-  const l = $("#c-list",w);
+  const l = $("#c-list",w); { const b = $("#c-px",w); if(b) b.onclick = () => go({view:"project", id:p.id, tab:"predict"}); }
   if(!(p.crosses||[]).length) l.appendChild(el(`<div class="glass card empty">No crosses yet.</div>`));
   (p.crosses||[]).slice().reverse().forEach(c => {
     const r = el(`<div class="li glass"><div class="grow"><div class="t">${esc(c.mother)} <span class="accent">×</span> ${esc(c.father)}</div>
@@ -1270,7 +1270,7 @@ function openSettings(){
     <div class="h-label" style="margin-bottom:8px">Data</div>
     <div class="row"><button class="btn" id="st-exp">⇩ Export everything</button><button class="btn" id="st-imp">⇪ Import file</button><button class="btn" id="st-tpl">⇩ Research template (JSON)</button><button class="btn" id="st-siri">🎙 Siri / voice setup</button></div>
     <div class="tiny muted" style="margin-top:8px">All data stays on this device. Back up regularly with Export.</div>
-    <hr class="sep"><div class="row"><button class="btn danger" id="st-reset">Erase all data</button><span class="tiny muted mono">BlackBoxGrow · v0.5.2</span></div>
+    <hr class="sep"><div class="row"><button class="btn danger" id="st-reset">Erase all data</button><span class="tiny muted mono">BlackBoxGrow · v0.6.0</span></div>
     <div class="modal-actions"><button class="btn primary" data-close>Done</button></div>`, render);
   $$(".sw",m).forEach(b => b.onclick = () => { st.theme = b.dataset.t; $$(".sw",m).forEach(x=>x.classList.remove("on")); b.classList.add("on"); applySettings(); save(); sfx.ok(); });
   $("#st-hud",m).onchange = e => { st.hud = e.target.value; applySettings(); save(); };
@@ -2322,9 +2322,23 @@ function phenoTotals(p){ const ph = p.pheno; const W = ph.traits.reduce((a,t)=>a
   return (p.plants||[]).map(pl => { const sc = ph.scores[pl.id]||{}; const done = ph.traits.filter(t=>sc[t.k]!=null);
     const tot = done.length ? done.reduce((a,t)=>a+sc[t.k]*t.w,0)/done.reduce((a,t)=>a+t.w,0)*10 : null; return {pl, tot: tot==null?null:Math.round(tot), done:done.length}; })
     .sort((a,b)=>(b.tot??-1)-(a.tot??-1)); }
+function predictedPhenosCard(p){
+  const gs = p.goals||[]; if(!gs.length) return null;
+  const c = el(`<div class="glass card" style="margin-bottom:12px"><div class="spread"><div class="h-label">Predicted phenotypes</div><button class="btn sm" data-px>Potential × ›</button></div>
+    <div class="tiny muted" style="margin-top:4px">Saved from Potential × — these are predictions, not real plants. Grow the cross and score real plants below to see how close they came.</div>
+    <div class="px-pred-list">${gs.slice().reverse().map(g=>`<div class="px-pred"><span class="px-flair">🔮 PREDICTED</span>
+      <div class="t" style="margin-top:6px"><b>${esc(g.pheno.name)}</b> · ${esc(g.a)} × ${esc(g.b)} <span class="tiny muted">${esc(g.type)}</span> ${gradeChip(g.grade)}</div>
+      <div class="tiny muted">${esc(g.pheno.label)}</div>
+      <div class="tiny mono" style="margin-top:4px">${Math.round(g.pheno.share*100)}% OF SEEDS · ${g.pheno.auto?"AUTO":`${g.pheno.flower[0]}–${g.pheno.flower[2]} WK`} · THC ${g.pheno.thc[0]}–${g.pheno.thc[2]}%${g.pheno.cbd&&g.pheno.cbd[2]>=1.5?` · CBD ${g.pheno.cbd[0]}–${g.pheno.cbd[2]}%`:""}</div>
+      <button class="btn sm ghost" data-gdel="${g.id}" style="margin-top:6px">Remove</button></div>`).join("")}</div></div>`);
+  $("[data-px]",c).onclick = () => go({view:"project", id:p.id, tab:"predict"});
+  $$("[data-gdel]",c).forEach(b => b.onclick = () => { p.goals = p.goals.filter(x=>x.id!==b.dataset.gdel); save(); render(); });
+  return c;
+}
 function renderPheno(body, p){
   p.pheno = p.pheno || {traits: DEFAULT_TRAITS.map(([k,l,w])=>({k,l,w})), scores:{}, keepers:[]};
   const ph = p.pheno, plants = p.plants||[];
+  { const pc = predictedPhenosCard(p); if(pc) body.appendChild(pc); }
   if(!plants.length){ const w = el(`<div class="glass card empty">Pheno scorecards rate individual plants. Split this project into plants first.<br><br><button class="btn primary">🪴 Add plants</button></div>`); body.appendChild(w); $("button",w).onclick = () => openPlants(p); return; }
   const totals = phenoTotals(p);
   const w = el(`<div>
@@ -2460,6 +2474,283 @@ function pillarCard(p, onOpen){
   $$("[data-pil]",c).forEach(b => b.onclick = () => { const x = [P.climate,P.feeding,P.care].find(q=>q.label===b.dataset.pil); onOpen(x); });
   return c;
 }
+
+/* ============================ POTENTIAL × (cross predictor) ============================ */
+const GRADE_COL = {A:"#4aa8ff", B:"#3fd07a", C:"#3fd07a", D:"#ff5a6a", F:"#ff5a6a"}; // blue = A · green = B/C · red = D/F
+const PX_COL = {A:"#b06bff", B:"#ffd23f"}; // parent dot colours in the Punnett square
+const PHENO_COLS = ["#4aa8ff","#ff9a3c","#3fd07a","#c77dff","#ff5a8a","#e8d44d"];
+let PX_TIMER = null;
+const allPlants = () => S.projects.flatMap(pr => (pr.plants||[]).map(pl => ({pr, pl})));
+function pxResolve(ref){
+  if(!ref) return null;
+  if(ref.kind==="plant"){ const pr = project(ref.projectId); const pl = pr && (pr.plants||[]).find(x=>x.id===ref.plantId); if(!pl) return null;
+    const st = pl.strainId && strainById(pl.strainId);
+    const s = st || (() => { const b = blankStrain(); b.identity.name = pl.name; return b; })();
+    return {ref, strain:s, plant:pl, project:pr, label:`${pl.name}${st?" · "+sName(st):""}`, measured: pl.measured||null}; }
+  const s = strainById(ref.id); if(!s) return null;
+  return {ref, strain:s, label: sName(s) + (ref.ver ? ` (${ref.ver.split(/[:(]/)[0].trim()} version)` : ""), measured:null};
+}
+function pxProfile(r){
+  const P = window.BBG_PREDICT.profile(r.strain, {findByName: findStrainByName, measured: r.measured, label: r.label, plant: !!r.plant});
+  if(r.ref.ver){ P.grade = {letter:"D", pct: Math.min(P.grade.pct, 45)}; P.weak = true; P.flower.sd *= 1.5; P.total.sd *= 1.5; }
+  return P;
+}
+function pxGradeOf(s, measured){ return window.BBG_PREDICT.predictorGrade(s, measured); }
+const gradeChip = (g, big) => `<span class="px-grade ${big?"big":""}" style="--gc:${GRADE_COL[g]}">${g}</span>`;
+
+function renderPredict(body, p){
+  if(PX_TIMER){ clearInterval(PX_TIMER); PX_TIMER = null; }
+  const st = p.predict = Object.assign({a:null, b:null, type:"F1", bxTo:"A", chart:"radar", fem:null, goal:null, filter:"all", q:"", sq:"chem", seeds:10}, p.predict||{});
+  p.goals = p.goals || [];
+  const w = el(`<div class="px">
+    <div class="glass card px-list">
+      <div class="h-label">Strains</div>
+      <input type="search" id="px-q" placeholder="Search strains or plants…" value="${esc(st.q)}" style="margin-top:8px">
+      <div class="chips" id="px-f" style="margin-top:8px">${[["all","All"],["user","Mine"],["library","Library"],["pc","Potential ×"],["plants","My plants"]].map(([k,l])=>`<span class="chip ${st.filter===k?"on":""}" data-v="${k}">${l}</span>`).join("")}</div>
+      <div class="tiny muted" style="margin:8px 0 4px">Drag onto (A) or (B) — or tap to fill the next empty square. The letter is each strain's data grade.</div>
+      <div class="px-items" id="px-items"></div>
+    </div>
+    <div class="px-main">
+      <div class="glass bracket card">
+        <div class="px-slots">
+          <div class="px-slot" data-slot="a" id="px-a"></div>
+          <div class="px-x">×</div>
+          <div class="px-slot" data-slot="b" id="px-b"></div>
+          <div class="px-square" id="px-sq"></div>
+        </div>
+        <div class="row" style="margin-top:14px;flex-wrap:wrap;gap:10px">
+          <span class="h-label">Cross</span>
+          <div class="chips" id="px-type">${[["F1","F1 · A × B"],["F2","F2 · F1 × F1"],["BX","BX · back to a parent"],["S1","S1 · self A"]].map(([k,l])=>`<span class="chip ${st.type===k?"on":""}" data-v="${k}">${l}</span>`).join("")}</div>
+          <div class="chips" id="px-bx" style="${st.type==="BX"?"":"display:none"}"><span class="chip ${st.bxTo==="A"?"on":""}" data-v="A">back to (A)</span><span class="chip ${st.bxTo==="B"?"on":""}" data-v="B">back to (B)</span></div>
+        </div>
+      </div>
+      <div id="px-out"></div>
+    </div>
+  </div>`);
+  body.appendChild(w);
+
+  // ---------- list ----------
+  const items = $("#px-items", w);
+  function listData(){
+    const q = norm(st.q);
+    if(st.filter==="plants") return allPlants().filter(({pr,pl}) => !q || norm(pl.name+" "+(pl.strainId&&strainById(pl.strainId)?sName(strainById(pl.strainId)):"")+" "+pr.name).includes(q))
+      .map(({pr,pl}) => { const s = pl.strainId && strainById(pl.strainId); return {key:`p:${pr.id}:${pl.id}`, name: pl.name, sub: `${s?sName(s)+" · ":""}${pr.name}`, g: pxGradeOf(s||blankStrain(), pl.measured).letter, plant:true}; });
+    return S.strains.filter(s => (st.filter==="all" || (st.filter==="pc" ? get(s,"user_fields.potential_crossing") : s.source===st.filter)) &&
+        (!q || norm(sName(s)).includes(q) || (get(s,"identity.aliases")||[]).some(a=>norm(a).includes(q))))
+      .sort((a,b) => (get(b,"user_fields.potential_crossing")?1:0) - (get(a,"user_fields.potential_crossing")?1:0) || sName(a).localeCompare(sName(b)))
+      .map(s => ({key:`s:${s.id}`, name: sName(s), sub: [get(s,"identity.breeder"), s.source==="user"?"mine":null, get(s,"user_fields.potential_crossing")?"potential ×":null].filter(Boolean).join(" · "), g: pxGradeOf(s).letter}));
+  }
+  function drawList(){
+    const d = listData();
+    items.innerHTML = d.length ? d.slice(0, 400).map(x => `<div class="px-item" data-k="${esc(x.key)}">${gradeChip(x.g)}<div class="grow"><div class="t">${esc(x.name)}</div>${x.sub?`<div class="tiny muted">${esc(x.sub)}</div>`:""}</div>${x.plant?'<span class="tag a">plant</span>':""}</div>`).join("") + (d.length>400?`<div class="tiny muted" style="padding:8px">+${d.length-400} more — search to narrow</div>`:"")
+      : `<div class="tiny muted" style="padding:10px">${st.filter==="plants" ? "No plants yet. Split a project into plants (Pheno tab → Plants) to use a specific plant as a parent." : "Nothing matches."}</div>`;
+  }
+  $("#px-q", w).oninput = e => { st.q = e.target.value; drawList(); };
+  $$("#px-f .chip", w).forEach(c => c.onclick = () => { st.filter = c.dataset.v; $$("#px-f .chip", w).forEach(x=>x.classList.toggle("on", x===c)); drawList(); save(); });
+  drawList();
+
+  const keyToRef = k => { const a = k.split(":"); return a[0]==="p" ? {kind:"plant", projectId:a[1], plantId:a[2]} : {kind:"strain", id:a[1]}; };
+  function assign(slot, ref){
+    if(ref.kind==="strain"){ const s = strainById(ref.id);
+      const dupes = S.strains.filter(x => x!==s && (norm(sName(x))===norm(sName(s)) || (get(x,"identity.aliases")||[]).some(a=>norm(a)===norm(sName(s)))));
+      const vers = get(s,"identity.other_versions")||[];
+      if(dupes.length || vers.length) return askVersion(slot, s, dupes, vers);
+    }
+    setSlot(slot, ref);
+  }
+  function setSlot(slot, ref){ st[slot] = ref; if(slot==="a" && st.type==="S1"){} save(); sfx.tap && sfx.tap(); update(); }
+  function askVersion(slot, s, dupes, vers){
+    const opts = [s, ...dupes];
+    const m = modal(`<h2>Which “${esc(sName(s))}”?</h2><div class="small muted">This name covers more than one plant. Pick the one you mean so the prediction uses the right data.</div>
+      <div class="list" style="margin-top:12px">${opts.map((x,i)=>{ const g = pxGradeOf(x).letter; return `<button class="li glass" data-o="${i}" style="text-align:left;cursor:pointer">${gradeChip(g)}<div class="grow"><div class="t">${esc(sName(x))} <span class="tiny muted">${x.source==="user"?"· mine":"· library"}</span></div>
+        <div class="tiny muted">${esc([get(x,"identity.breeder"), [get(x,"lineage.mother.name"), get(x,"lineage.father.name")].filter(Boolean).join(" × ")].filter(Boolean).join(" · ")||"no lineage")}</div></div></button>`; }).join("")}
+      ${vers.map((v,i)=>`<button class="li glass" data-v="${i}" style="text-align:left;cursor:pointer">${gradeChip("D")}<div class="grow"><div class="t">${esc(v)}</div><div class="tiny muted">Other version — the library has no numbers for it, so predictions use the main entry's data with wider ranges (grade D).</div></div></button>`).join("")}</div>
+      <div class="modal-actions"><button class="btn ghost" data-close>Cancel</button></div>`);
+    $$("[data-o]", m).forEach(b => b.onclick = () => { closeModal(true); setSlot(slot, {kind:"strain", id: opts[+b.dataset.o].id}); });
+    $$("[data-v]", m).forEach(b => b.onclick = () => { closeModal(true); setSlot(slot, {kind:"strain", id: s.id, ver: vers[+b.dataset.v]}); });
+  }
+  function nextSlot(){ return !st.a ? "a" : (st.type!=="S1" && !st.b) ? "b" : (st.type==="S1" ? "a" : "b"); }
+
+  // drag (mouse / pen) + tap
+  let drag = null;
+  if(pxMove) removeEventListener("pointermove", pxMove); if(pxUp) removeEventListener("pointerup", pxUp);
+  items.addEventListener("pointerdown", e => { const it = e.target.closest(".px-item"); if(!it) return;
+    drag = {k: it.dataset.k, x: e.clientX, y: e.clientY, it, moved:false, ghost:null, type:e.pointerType}; });
+  addEventListener("pointermove", pxMove = e => { if(!drag) return; if(drag.type==="touch") return;
+    if(!drag.moved && Math.hypot(e.clientX-drag.x, e.clientY-drag.y) > 6){ drag.moved = true; drag.ghost = el(`<div class="px-ghost glass">${drag.it.innerHTML}</div>`); document.body.appendChild(drag.ghost); }
+    if(drag.moved){ drag.ghost.style.left = (e.clientX+12)+"px"; drag.ghost.style.top = (e.clientY+8)+"px";
+      $$(".px-slot", w).forEach(sl => { const r = sl.getBoundingClientRect(); sl.classList.toggle("hot", e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom && !sl.classList.contains("off")); }); } });
+  addEventListener("pointerup", pxUp = e => { if(!drag) return; const d = drag; drag = null;
+    $$(".px-slot", w).forEach(sl => sl.classList.remove("hot"));
+    if(d.ghost) d.ghost.remove();
+    if(d.moved){ const t = document.elementFromPoint(e.clientX, e.clientY); const sl = t && t.closest && t.closest(".px-slot"); if(sl && !sl.classList.contains("off")) assign(sl.dataset.slot, keyToRef(d.k)); }
+    else if(Math.hypot(e.clientX-d.x, e.clientY-d.y) < 8) assign(nextSlot(), keyToRef(d.k)); });
+
+  // ---------- slots ----------
+  $$(".px-slot", w).forEach(sl => sl.onclick = ev => { if(sl.classList.contains("off")) return;
+    if(ev.target.closest("[data-clear]")){ st[sl.dataset.slot] = null; save(); update(); return; }
+    if(ev.target.closest("[data-meas]")) return openMeasured(st[sl.dataset.slot]);
+    openPicker(sl.dataset.slot); });
+  function openPicker(slot){
+    const m = modal(`<h2>Pick parent (${slot.toUpperCase()})</h2><input type="search" id="pp-q" placeholder="Search strains or plants…" style="margin-top:10px"><div class="list px-pick" id="pp-l" style="margin-top:10px;max-height:52vh;overflow:auto"></div><div class="modal-actions"><button class="btn ghost" data-close>Cancel</button></div>`);
+    const draw = () => { const q = norm($("#pp-q",m).value);
+      const rows = [...allPlants().filter(({pr,pl}) => !q || norm(pl.name+" "+pr.name).includes(q)).map(({pr,pl}) => ({k:`p:${pr.id}:${pl.id}`, n: pl.name, sub: "plant · "+pr.name, g: pxGradeOf((pl.strainId&&strainById(pl.strainId))||blankStrain(), pl.measured).letter})),
+        ...S.strains.filter(s => !q || norm(sName(s)).includes(q)).sort((a,b)=>sName(a).localeCompare(sName(b))).map(s => ({k:`s:${s.id}`, n: sName(s), sub: get(s,"identity.breeder")||"", g: pxGradeOf(s).letter}))].slice(0, 250);
+      $("#pp-l",m).innerHTML = rows.map(r => `<button class="li glass" data-k="${esc(r.k)}" style="text-align:left;cursor:pointer">${gradeChip(r.g)}<div class="grow"><div class="t">${esc(r.n)}</div><div class="tiny muted">${esc(r.sub)}</div></div></button>`).join("");
+      $$("[data-k]",m).forEach(b => b.onclick = () => { closeModal(true); assign(slot, keyToRef(b.dataset.k)); }); };
+    $("#pp-q",m).oninput = draw; draw(); setTimeout(()=>{ const i = $("#pp-q",m); i && i.focus(); }, 50);
+  }
+  function openMeasured(ref){
+    const r = pxResolve(ref); if(!r || !r.plant) return; const me = r.plant.measured || {};
+    const m = modal(`<h2>Measured traits · ${esc(r.plant.name)}</h2><div class="small muted">What this exact plant showed. The predictor uses these instead of the strain's averages. Leave blank what you don't know.</div>
+      <div class="form-grid" style="margin-top:12px">
+        <label class="f">THC / CBD type<select id="me-t"><option value="">unknown</option>${["I","II","III","IV"].map(t=>`<option ${me.type===t?"selected":""} value="${t}">Type ${t}</option>`).join("")}</select></label>
+        <label class="f">THC % (lab)<input type="number" step=".1" id="me-thc" value="${me.thc??""}"></label>
+        <label class="f">CBD % (lab)<input type="number" step=".1" id="me-cbd" value="${me.cbd??""}"></label>
+        <label class="f">Flowering (weeks)<input type="number" step=".5" id="me-fl" value="${me.flower??""}"></label>
+        <label class="f">Flowering trigger<select id="me-au"><option value="">from strain</option><option value="0" ${me.auto===false?"selected":""}>photoperiod</option><option value="1" ${me.auto===true?"selected":""}>autoflower</option></select></label>
+      </div><div class="modal-actions"><button class="btn ghost" data-close>Cancel</button><button class="btn primary" id="me-ok">Save</button></div>`);
+    $("#me-ok",m).onclick = () => { const au = $("#me-au",m).value;
+      r.plant.measured = {type: $("#me-t",m).value||null, thc: num($("#me-thc",m).value), cbd: num($("#me-cbd",m).value), flower: num($("#me-fl",m).value), auto: au===""?null:au==="1"};
+      save(); closeModal(true); sfx.ok(); update(); };
+  }
+
+  // cross type
+  $$("#px-type .chip", w).forEach(c => c.onclick = () => { st.type = c.dataset.v; $$("#px-type .chip", w).forEach(x=>x.classList.toggle("on", x===c)); $("#px-bx",w).style.display = st.type==="BX"?"":"none"; save(); update(); });
+  $$("#px-bx .chip", w).forEach(c => c.onclick = () => { st.bxTo = c.dataset.v; $$("#px-bx .chip", w).forEach(x=>x.classList.toggle("on", x===c)); save(); update(); });
+
+  // ---------- Punnett square ----------
+  const sqHost = $("#px-sq", w);
+  function alleles(P, gene){ if(!P) return null;
+    if(gene==="chem") return ({I:["BT","BT"], II:["BT","BD"], III:["BD","BD"], IV:["B0","B0"]})[P.type];
+    return P.auto ? ["a","a"] : P.pAa>=1 ? ["A","a"] : P.pAa>0 ? ["A","a?"] : ["A","A"]; }
+  function drawSquare(PA, PB){
+    const gene = st.sq, aa = alleles(PA, gene), bb = st.type==="S1" ? aa : alleles(PB, gene);
+    const cell = (i,j) => { if(!aa || !bb) return ""; const g = [aa[i], bb[j]];
+      if(gene==="chem"){ const t = {"BTBT":"I","BTBD":"II","BDBT":"II","BDBD":"III","B0B0":"IV"}[g.join("")] || (g.includes("BT")?"I":g.includes("BD")?"III":"IV"); return `<b>${g.join("/")}</b><span>Type ${t}</span>`; }
+      const auto = g.every(x=>x.startsWith("a")); return `<b>${g.join("/").replace("?","")}</b><span>${auto?"auto":"photo"}</span>`; };
+    const cls = (i,j) => { if(!aa||!bb) return ""; const g = [aa[i], bb[j]]; return gene==="chem" ? ("t-"+(g.includes("BT")&&g.includes("BD")?"II":g.every(x=>x==="BT")?"I":g.every(x=>x==="BD")?"III":g.includes("BT")?"I":"III")) : (g.every(x=>x.startsWith("a"))?"t-auto":""); };
+    sqHost.innerHTML = `<div class="spread" style="margin-bottom:6px"><span class="h-label">Punnett square</span><div class="chips"><span class="chip sm ${gene==="chem"?"on":""}" data-g="chem">THC / CBD gene</span><span class="chip sm ${gene==="auto"?"on":""}" data-g="auto">Auto gene</span></div></div>
+      <div class="pq">
+        <div class="pq-c"></div><div class="pq-h" style="color:${PX_COL.B}">${bb?esc(bb[0]):"?"}</div><div class="pq-h" style="color:${PX_COL.B}">${bb?esc(bb[1]):"?"}</div>
+        <div class="pq-h" style="color:${PX_COL.A}">${aa?esc(aa[0]):"?"}</div><div class="pq-cell ${cls(0,0)}">${cell(0,0)}</div><div class="pq-cell ${cls(0,1)}">${cell(0,1)}</div>
+        <div class="pq-h" style="color:${PX_COL.A}">${aa?esc(aa[1]):"?"}</div><div class="pq-cell ${cls(1,0)}">${cell(1,0)}</div><div class="pq-cell ${cls(1,1)}">${cell(1,1)}</div>
+        ${PA?`<i class="pq-dot" id="pq-da" style="background:${PX_COL.A};box-shadow:0 0 10px ${PX_COL.A}"></i>`:""}${PB||st.type==="S1"&&PA?`<i class="pq-dot" id="pq-db" style="background:${PX_COL.B};box-shadow:0 0 10px ${PX_COL.B}"></i>`:""}
+      </div>
+      <div class="tiny muted" style="margin-top:6px">${!PA&&!PB?"Pick a strain to start.":gene==="chem"?"BT = THC, BD = CBD, B0 = CBG. Each seed gets one from each side.":"Auto is recessive: only a/a seeds autoflower. a? = may carry it."}${st.type==="F2"||st.type==="BX"?" Shown for the first cross (A × B).":""}</div>`;
+    $$("[data-g]", sqHost).forEach(c => c.onclick = () => { st.sq = c.dataset.g; save(); drawSquare(PA, PB); });
+    const cells = $$(".pq-cell", sqHost), grid = $(".pq", sqHost);
+    const move = () => { if(!grid.isConnected){ clearInterval(PX_TIMER); PX_TIMER = null; return; }
+      const gr = grid.getBoundingClientRect(); const used = new Set();
+      ["#pq-da","#pq-db"].forEach(id => { const d = $(id, sqHost); if(!d) return; let k; do { k = Math.floor(Math.random()*4); } while(used.has(k) && used.size < 4); used.add(k);
+        const r = cells[k].getBoundingClientRect(), A = id==="#pq-da";
+        const x = A ? r.left-gr.left + 6 : r.right-gr.left - 20, y = A ? r.top-gr.top + 6 : r.bottom-gr.top - 20;
+        d.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`; }); };
+    if(PX_TIMER) clearInterval(PX_TIMER);
+    requestAnimationFrame(move); if(!document.body.classList.contains("low-power")) PX_TIMER = setInterval(move, 1100);
+  }
+
+  // ---------- main update ----------
+  function slotHTML(slot, r, P){
+    const off = slot==="b" && st.type==="S1";
+    const sl = $("#px-"+slot, w); sl.classList.toggle("off", off); sl.classList.toggle("set", !!r);
+    sl.style.setProperty("--gc", r ? GRADE_COL[P.grade.letter] : "var(--line)");
+    if(off){ sl.innerHTML = `<div class="tiny muted">S1 = (A) pollinates itself</div>`; return; }
+    if(!r){ sl.innerHTML = `<div class="px-plus">＋</div><div class="tiny muted">(${slot.toUpperCase()}) drop or tap to pick</div>`; return; }
+    sl.innerHTML = `<button class="px-clear" data-clear title="Remove">✕</button><div class="px-dot" style="background:${PX_COL[slot.toUpperCase()]}"></div>
+      ${gradeChip(P.grade.letter, true)}<div class="px-name">${esc(r.label)}</div>
+      <div class="tiny muted">${esc(window.BBG_PREDICT.TYPE_LABEL[P.type])}${P.assumed?" (assumed)":""} · ${P.auto?"auto":"photo"} · ${P.flower.known?P.flower.mu.toFixed(1)+" wk":"flowering ?"}</div>
+      <div class="tiny" style="color:${GRADE_COL[P.grade.letter]};margin-top:2px">data ${P.grade.pct}%${P.weak?" · low data, wider ranges":""}</div>
+      ${r.plant?`<button class="btn sm" data-meas style="margin-top:6px">✎ Measured traits${r.measured&&Object.values(r.measured).some(v=>v!=null&&v!=="")?" ✓":""}</button>`:""}`;
+  }
+  function update(){
+    const ra = pxResolve(st.a), rb = pxResolve(st.b);
+    if(st.a && !ra) st.a = null; if(st.b && !rb) st.b = null;
+    const PA = ra && pxProfile(ra), PB = rb && pxProfile(rb);
+    slotHTML("a", ra, PA); slotHTML("b", rb, PB);
+    drawSquare(PA, PB);
+    const out = $("#px-out", w);
+    const ready = PA && (st.type==="S1" || PB);
+    if(!ready){ out.innerHTML = `<div class="glass card muted small" style="margin-top:12px">${PA||PB?"Add the other parent to see the prediction.":"Pick two strains (or your own plants) to see what their seeds will likely grow into."}</div>` + notesHTML(); return; }
+    const R = window.BBG_PREDICT.predict(PA, st.type==="S1"?PA:PB, {type: st.type, bxTo: st.bxTo, n: 1000, seed: 20261209});
+    st.last = {grade: R.grade};
+    const ov = R.overall, typeLine = Object.entries(ov.types).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`${Math.round(v*100)}% Type ${k}`).join(" · ");
+    const goal = st.goal && R.phenos.find(g => g.key===st.goal);
+    const fem = st.fem ?? (st.type==="S1");
+    out.innerHTML = `
+      <div class="glass card" style="margin-top:12px"><div class="spread"><div><div class="h-label">Prediction · ${st.type}${st.type==="BX"?` back to (${st.bxTo})`:""} · 1,000 simulated seeds</div>
+        <div class="small" style="margin-top:6px">${esc(typeLine)} · ${ov.autoPct>.005?Math.round(ov.autoPct*100)+"% autos":"no autos"}${ov.flower?` · flowering ${ov.flower[0]}–${ov.flower[2]} wk`:""} · THC ${ov.thc[0]}–${ov.thc[2]}%</div></div>
+        <div style="text-align:center">${gradeChip(R.grade, true)}<div class="tiny muted">prediction grade</div></div></div>
+        ${(PA.weak||(PB&&PB.weak&&st.type!=="S1"))?`<div class="tiny" style="color:${GRADE_COL.D};margin-top:8px">⚠ A parent has a low data grade, so the ranges are wider. Research it (Settings → Research template) for a sharper prediction.</div>`:""}</div>
+      <div class="px-res">
+        <div class="glass card"><div class="spread"><div class="h-label">Top ${R.phenos.length} phenotypes</div><div class="chips"><span class="chip sm ${st.chart==="radar"?"on":""}" data-c="radar">Radar</span><span class="chip sm ${st.chart==="tri"?"on":""}" data-c="tri">Triangle</span></div></div>
+          <div id="px-chart" style="margin-top:8px"></div>
+          ${R.otherShare>.005?`<div class="tiny muted">Other mixes: ${Math.round(R.otherShare*100)}% of seeds.</div>`:""}</div>
+        <div class="px-cards">${R.phenos.map((g,i)=>`<div class="glass card px-card ${st.goal===g.key?"goal":""}" data-k="${esc(g.key)}" style="--pc:${PHENO_COLS[i]}">
+          <div class="spread"><b style="color:${PHENO_COLS[i]}">● ${g.name}</b><span class="px-share">${Math.round(g.share*100)}%</span></div>
+          <div class="tiny muted">of seeds</div>
+          <div class="small" style="margin:6px 0">${esc(g.label)}</div>
+          <div class="tiny mono">${g.auto?"AUTOFLOWER":`FLOWER ${g.flower[0]}–${g.flower[2]} WK`}<br>THC ${g.thc[0]}–${g.thc[2]}%${g.cbd[2]>=1.5?` · CBD ${g.cbd[0]}–${g.cbd[2]}%`:""}</div>
+          <button class="btn sm ${st.goal===g.key?"primary":""}" data-goal style="margin-top:8px">${st.goal===g.key?"★ Goal":"☆ Set as goal"}</button></div>`).join("")}</div>
+      </div>
+      ${goal ? seedsHTML(goal, fem) : `<div class="glass card tiny muted" style="margin-top:12px">Tap ☆ on a phenotype to set it as your goal — you'll see how many seeds to pop to find it.</div>`}
+      <div class="glass card" style="margin-top:12px"><div class="h-label">Why</div><ul class="px-why">${R.why.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></div>
+      ${goalsHTML()}${notesHTML()}`;
+    drawChart(R);
+    $$("[data-c]", out).forEach(c => c.onclick = () => { st.chart = c.dataset.c; save(); update(); });
+    $$(".px-card [data-goal]", out).forEach(b => b.onclick = () => { const k = b.closest(".px-card").dataset.k; st.goal = st.goal===k ? null : k; save(); update(); });
+    const sv = $("#px-save", out); if(sv) sv.onclick = () => { const g = goal; p.goals.push({id:uid("gl"), created:new Date().toISOString(), a: ra.label, b: st.type==="S1"?ra.label:rb.label, type: st.type, bxTo: st.bxTo, pheno: {name:g.name, label:g.label, share:g.share, flower:g.flower, thc:g.thc, cbd:g.cbd, auto:g.auto}, grade: R.grade});
+      p.updated = Date.now(); save(); sfx.ok(); toast("Saved — it's in the Pheno tab as a prediction"); update(); };
+    $$("[data-fem]", out).forEach(c => c.onclick = () => { st.fem = c.dataset.fem==="1"; save(); update(); });
+    const ns = $("#px-n", out); if(ns) ns.oninput = () => { st.seeds = +ns.value; const s = window.BBG_PREDICT.seedsFor(goal.share, fem); $("#px-nv",out).textContent = `${st.seeds} seeds → ${Math.round(s.chance(st.seeds)*100)}% chance of at least one ${goal.name}`; };
+    $$("[data-gdel]", out).forEach(b => b.onclick = () => { p.goals = p.goals.filter(x=>x.id!==b.dataset.gdel); save(); update(); });
+  }
+  function seedsHTML(g, fem){
+    const s = window.BBG_PREDICT.seedsFor(g.share, fem), n90 = s.need(.9), n95 = s.need(.95);
+    return `<div class="glass bracket card" style="margin-top:12px"><div class="spread"><div class="h-label">How many seeds should I pop? · ${esc(g.name)}</div>
+      <div class="chips"><span class="chip sm ${!fem?"on":""}" data-fem="0">Regular</span><span class="chip sm ${fem?"on":""}" data-fem="1">Feminized</span></div></div>
+      <div style="font-size:20px;margin-top:8px">Pop <b class="accent">${isFinite(n90)?n90:"—"}</b> seeds for a 90% chance of at least one ${esc(g.name)} <span class="small muted">(${isFinite(n95)?n95:"—"} for 95%)</span></div>
+      <div class="row" style="margin-top:10px"><input type="range" min="1" max="${Math.max(30, Math.min(200, (isFinite(n95)?n95:60)+10))}" value="${st.seeds}" id="px-n" style="flex:1"><span class="mono small" id="px-nv">${st.seeds} seeds → ${Math.round(s.chance(st.seeds)*100)}% chance of at least one ${esc(g.name)}</span></div>
+      <div class="tiny muted" style="margin-top:6px">${Math.round(g.share*100)}% of seeds are ${esc(g.name)}${fem?"":", about half of regular seeds are male"}, and ~90% germinate.</div>
+      <button class="btn primary sm" id="px-save" style="margin-top:10px">★ Save to Pheno tab (as a prediction)</button></div>`;
+  }
+  function goalsHTML(){ if(!p.goals.length) return "";
+    return `<div class="glass card" style="margin-top:12px"><div class="spread"><div class="h-label">Saved predictions</div><span class="tiny muted">also shown in the Pheno tab</span></div><div class="list" style="margin-top:8px">${p.goals.slice().reverse().map(g=>`<div class="li"><div class="grow"><div class="t">${esc(g.a)} × ${esc(g.b)} <span class="tiny muted">${esc(g.type)}</span> → ${esc(g.pheno.name)} ${gradeChip(g.grade)}</div>
+      <div class="tiny muted">${esc(g.pheno.label)} · ${Math.round(g.pheno.share*100)}% of seeds · ${g.pheno.auto?"auto":`${g.pheno.flower[0]}–${g.pheno.flower[2]} wk`} · THC ${g.pheno.thc[0]}–${g.pheno.thc[2]}% · ${fmtDate(g.created)}</div></div><button class="btn sm ghost" data-gdel="${g.id}">✕</button></div>`).join("")}</div></div>`; }
+  function notesHTML(){ const B = window.BBG_BACKTEST;
+    return `<div class="glass card tiny muted px-notes" style="margin-top:12px">
+      <div><b>Typical indoor conditions.</b> THC and flowering time shift with light, feeding and climate — the ranges assume a normal indoor grow.</div>
+      <div style="margin-top:6px"><b>Not predicted:</b> mold, pest and herm resistance, and yield. These are rarely recorded reliably for strains, so any number would be a guess. They'll be added as research and your Pheno-tab results fill them in.</div>
+      ${B?`<div style="margin-top:6px"><b>How accurate is it?</b> Tested on ${B.tested} known crosses in the library (hide the child, predict it from its parents): THC landed inside the predicted range ${B.thc.inside80pctRange} of the time and flowering ${B.flowering.inside80pctRange} (both aim for 80%). THC / CBD type ${B.chemotype.mostLikelyRight} and auto ${B.autoflower.right} — those are high partly because most strains are THC photoperiods.</div>`:""}
+    </div>`; }
+
+  // ---------- charts ----------
+  function drawChart(R){
+    const host = $("#px-chart", w); if(!host) return; const ph = R.phenos;
+    if(st.chart==="tri"){
+      const W = 420, H = 380, P0 = [W/2, 24], P1 = [24, H-34], P2 = [W-24, H-34];
+      const pt = (a,b,c) => { const t = a+b+c || 1; a/=t; b/=t; c/=t; return [a*P0[0]+b*P1[0]+c*P2[0], a*P0[1]+b*P1[1]+c*P2[1]]; };
+      let g = `<svg viewBox="0 0 ${W} ${H}" class="g-svg" style="max-width:440px;display:block;margin:0 auto"><polygon points="${[P0,P1,P2].map(p=>p.join(",")).join(" ")}" fill="rgba(var(--accent-rgb),.04)" stroke="var(--line)"/>`;
+      for(let k=1;k<4;k++){ const f = k/4; g += `<polyline points="${[pt(f,1-f,0),pt(f,0,1-f)].map(p=>p.join(",")).join(" ")}" stroke="var(--gridline)" fill="none"/>`; }
+      g += `<text x="${P0[0]}" y="${P0[1]-8}" text-anchor="middle" class="g-ax">THC</text><text x="${P1[0]}" y="${P1[1]+20}" text-anchor="start" class="g-ax">CBD</text><text x="${P2[0]}" y="${P2[1]+20}" text-anchor="end" class="g-ax">CBG</text>`;
+      ph.forEach((q,i) => { const [x,y] = pt(q.thc[1], q.cbd[1], q.cbg||0); const r = 6 + Math.sqrt(q.share)*26;
+        g += `<circle cx="${x+(i%3-1)*4}" cy="${y+(Math.floor(i/3)-.5)*4}" r="${r.toFixed(1)}" fill="${PHENO_COLS[i]}" fill-opacity=".55" stroke="${PHENO_COLS[i]}" stroke-width="2" class="g-dot" data-tip="${esc(q.name)} — ${Math.round(q.share*100)}% · THC ${q.thc[1]}% · CBD ${q.cbd[1]}%"/>`; });
+      host.innerHTML = `<div class="g-plot">${g}</svg></div><div class="tiny muted">Where each phenotype's cannabinoids sit. Bubble size = share of seeds.</div>`;
+    } else {
+      const axes = [["THC %", q=>q.thc[1]/30], ["CBD %", q=>q.cbd[1]/20], ["Fast flowering", q=>q.auto?.8:clamp((14-q.flower[1])/7,0,1)], ["Share of seeds", q=>Math.min(1,q.share/.5)], ["Uniform", q=>clamp(1-((q.thc[2]-q.thc[0])/14),0,1)]];
+      const W = 420, C = W/2, Rr = 150, n = axes.length, A = i => -Math.PI/2 + i*2*Math.PI/n;
+      let g = `<svg viewBox="0 0 ${W} ${W-20}" class="g-svg" style="max-width:440px;display:block;margin:0 auto"><g transform="translate(0,-6)">`;
+      [.25,.5,.75,1].forEach(f => g += `<polygon points="${axes.map((_,i)=>[C+Rr*f*Math.cos(A(i)), C+Rr*f*Math.sin(A(i))].join(",")).join(" ")}" fill="none" stroke="var(--gridline)"/>`);
+      axes.forEach((a,i) => { const x = C+(Rr+22)*Math.cos(A(i)), y = C+(Rr+22)*Math.sin(A(i)); g += `<line x1="${C}" y1="${C}" x2="${C+Rr*Math.cos(A(i))}" y2="${C+Rr*Math.sin(A(i))}" stroke="var(--gridline)"/><text x="${x}" y="${y+4}" text-anchor="middle" class="g-ax">${a[0]}</text>`; });
+      ph.slice().reverse().forEach((q,ri) => { const i = ph.length-1-ri; const pts = axes.map((a,k)=>{ const v = clamp(a[1](q),0,1)*Rr; return [C+v*Math.cos(A(k)), C+v*Math.sin(A(k))].map(n=>n.toFixed(1)).join(","); }).join(" ");
+        g += `<polygon points="${pts}" fill="${PHENO_COLS[i]}" fill-opacity=".12" stroke="${PHENO_COLS[i]}" stroke-width="2" class="g-dot" data-tip="${esc(q.name)} — ${esc(q.label)}"/>`; });
+      host.innerHTML = `<div class="g-plot">${g}</g></svg></div><div class="tiny muted">Each phenotype's shape. Uniform = how tight its THC range is.</div>`;
+    }
+    dotTips($(".g-plot", host));
+  }
+  update();
+}
+let pxMove = null, pxUp = null;
 
 /* ============================ BOOT ============================ */
 applySettings(); bgLoop(); handleURL(); render();

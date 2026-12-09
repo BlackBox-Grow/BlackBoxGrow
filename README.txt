@@ -1,6 +1,6 @@
 ==============================================================
   BLACKBOXGROW  —  Breeding & Grow Diary
-  version 0.5.2  (formerly BlackBoxGreens)
+  version 0.6.0  (formerly BlackBoxGreens)
 ==============================================================
 
 BlackBoxGrow keeps track of cannabis / plant grows and breeding
@@ -214,6 +214,66 @@ between devices, use Export / Import (section 8).
    • Grow vs grow ..... overlay this grow against up to 4 other
                         projects, lined up by day number.
 
+
+--------------------------------------------------------------
+ 4c. POTENTIAL × (CROSS PREDICTOR)
+--------------------------------------------------------------
+
+  Predicts what seeds from (A) × (B) will likely grow into. It
+  gives honest odds, not promises: when it says 70%, that should
+  happen about 70% of the time.
+
+  PICKING PARENTS
+   • Drag a strain from the list onto (A) or (B), tap a strain to
+     fill the next empty square, or tap a square to search.
+     (On phones: tap a square.)
+   • "My plants" lets you use one of YOUR plants as a parent. Tap
+     ✎ Measured traits on it to enter what that plant actually
+     showed (type, lab THC/CBD, flowering weeks, auto) — the
+     predictor uses those instead of the strain's averages.
+   • If a name covers more than one plant (same-name versions or a
+     duplicate of your own), it asks which one you mean.
+   • The letter on each strain is its DATA GRADE for predicting:
+       A = blue · B / C = green · D / F = red
+     It updates live as you add parents. D / F parents still work,
+     with a warning and wider ranges. Research them (Settings >
+     Research template) for sharper predictions.
+
+  CROSS TYPES
+     F1  A × B
+     F2  F1 × F1 — widest spread, hidden traits come back
+     BX  F1 back to (A) or (B) — ~75% that parent, more uniform
+     S1  (A) pollinates itself — recessives can show (~25%)
+
+  WHAT YOU GET
+   • PUNNETT SQUARE: a coloured dot per parent moves around the
+     square; once both are in, it shows the real gene pairs for
+     the THC / CBD gene or the auto gene.
+   • 1,000 simulated seeds grouped into the TOP 6 PHENOTYPES, each
+     with its % of seeds, flowering, THC (and CBD) ranges.
+     Radar / Triangle switch.
+   • WHY: the reasoning behind every prediction.
+   • GOAL: tap ☆ on a phenotype → "Pop N seeds for a 90% chance of
+     at least one" (regular or feminized, ~90% germination).
+     ★ Save it — it shows in the PHENO tab with a 🔮 PREDICTED
+     badge so it's never mixed up with real plants.
+
+  HOW IT WORKS
+   • THC vs CBD type: one gene (BT/BD), passed on like a Punnett
+     square. Autoflower: one recessive gene. These are near exact
+     when the parents' types are known.
+   • Flowering and THC: many genes. Seeds land around the parents'
+     average; the spread depends on how true each parent breeds
+     (stability, or generation: IBL / landrace tight, polyhybrid
+     wide).
+   • Tested on 305 known crosses in the library (hide the child,
+     predict it from its parents): THC landed inside the predicted
+     range 78% of the time, flowering 80% (aim: 80%).
+   • Ranges assume a TYPICAL INDOOR GROW — light, feeding and
+     climate shift THC and flowering.
+   • NOT PREDICTED: mold, pest and herm resistance, and yield.
+     These are rarely recorded reliably for strains, so any number
+     would be a guess.
 
 --------------------------------------------------------------
  5. DIARY / LOG
@@ -494,6 +554,15 @@ between devices, use Export / Import (section 8).
            IBL profiles.
 ==============================================================
 
+
+--------------------------------------------------------------
+ WHAT'S NEW IN 0.6.0
+--------------------------------------------------------------
+  • POTENTIAL × tab: cross predictor (see section 4c) — drag
+    strains or your own plants into (A) × (B), F1 / F2 / BX / S1,
+    live data grades, animated Punnett square, top 6 phenotypes,
+    reasoning, seeds-to-pop calculator, predictions saved to the
+    Pheno tab with a PREDICTED badge.
 
 --------------------------------------------------------------
  WHAT'S NEW IN 0.5.2
